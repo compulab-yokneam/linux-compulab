@@ -519,7 +519,9 @@ endif
 
 
 # Default for out-of-tree builds
+ifneq ($(KBUILD_EXTMOD),)
 CONFIG_NXP_WLAN_DRIVER ?= m
+endif
 ifeq ($(CONFIG_SECURE_HOST), y)
        ccflags-y += -DSECURE_HOST
 endif
