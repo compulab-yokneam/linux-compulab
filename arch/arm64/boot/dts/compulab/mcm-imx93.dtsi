@@ -62,27 +62,25 @@
 
 &usdhc3 {
 	pinctrl-names = "default", "state_100mhz", "state_200mhz";
-	pinctrl-0 = <&pinctrl_usdhc3>, <&pinctrl_usdhc3_wlan>;
 	pinctrl-1 = <&pinctrl_usdhc3>, <&pinctrl_usdhc3_wlan>;
 	pinctrl-2 = <&pinctrl_usdhc3>, <&pinctrl_usdhc3_wlan>;
+	/delete-property/ pinctrl-3;
 };
 
-&iomuxc {
-	pinctrl_eqos_clocks: eqosclocksgrp {
-		fsl,pins = <
-			MX93_PAD_ENET1_RXC__CCM_ENET_QOS_CLOCK_GENERATE_RX_CLK	0x5fe
-			MX93_PAD_ENET1_TXC__CCM_ENET_QOS_CLOCK_GENERATE_TX_CLK	0x5fe
-		>;
-	};
+&pinctrl_eqos_clocks {
+	fsl,pins = <
+		MX93_PAD_ENET1_RXC__CCM_ENET_QOS_CLOCK_GENERATE_RX_CLK	0x5fe
+		MX93_PAD_ENET1_TXC__CCM_ENET_QOS_CLOCK_GENERATE_TX_CLK	0x5fe
+	>;
+};
 
-	pinctrl_usdhc3: usdhc3grp {
-		fsl,pins = <
-			MX93_PAD_SD3_CLK__USDHC3_CLK			0x17fe
-			MX93_PAD_SD3_CMD__USDHC3_CMD			0x13fe
-			MX93_PAD_SD3_DATA0__USDHC3_DATA0		0x13fe
-			MX93_PAD_SD3_DATA1__USDHC3_DATA1        	0x13fe
-			MX93_PAD_SD3_DATA2__USDHC3_DATA2        	0x13fe
-			MX93_PAD_SD3_DATA3__USDHC3_DATA3        	0x13fe
-		>;
-	};
+&pinctrl_usdhc3 {
+	fsl,pins = <
+		MX93_PAD_SD3_CLK__USDHC3_CLK			0x17fe
+		MX93_PAD_SD3_CMD__USDHC3_CMD			0x13fe
+		MX93_PAD_SD3_DATA0__USDHC3_DATA0		0x13fe
+		MX93_PAD_SD3_DATA1__USDHC3_DATA1		0x13fe
+		MX93_PAD_SD3_DATA2__USDHC3_DATA2		0x13fe
+		MX93_PAD_SD3_DATA3__USDHC3_DATA3		0x13fe
+	>;
 };
