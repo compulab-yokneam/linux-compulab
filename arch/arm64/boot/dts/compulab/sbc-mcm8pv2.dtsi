@@ -34,7 +34,8 @@
 		vin-supply = <&sbc_5v0>;
 		gpio = <&sbc_gpio 1 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		regulator-always-on;
+		/* Allow a shared VBUS cycle with both PHYs off. */
+		off-on-delay-us = <1000000>;
 	};
 };
 
