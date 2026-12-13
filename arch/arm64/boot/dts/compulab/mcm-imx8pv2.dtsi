@@ -172,8 +172,10 @@
 	};
 
 	rtc@32 {
-		compatible = "epson,rx8010";
+		compatible = "epson,rx8900";
 		reg = <0x32>;
+		trickle-diode-disable;
+		epson,vdet-disable;
 	};
 };
 
