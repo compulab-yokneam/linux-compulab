@@ -1,0 +1,16 @@
+#include "overlay.h"
+
+&{/chosen/overlays} {
+	overlay-mcm-imx8pv2-mipi-csi1-ar0521 = "MCM-iMX8Pv2: MIPI CSI1 AR0521";
+};
+
+#include "mcm-imx8pv2_mipi-csi1.dtsi"
+
+&{/} {
+	model = "CompuLab MCM-iMX8Pv2 with ar_0521 mipi csi1 enabled";
+	compatible = "compulab,mcm-imx8pv2", "fsl,imx8mp";
+};
+
+&sensor_mipi1 {
+	compatible = "econ,ar0521", "ar0521";
+};

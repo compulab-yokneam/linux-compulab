@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+/* J4 CSI1 and CSI2 camera I2C buses, routed through the SD1 pads. */
+&i2c5 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default", "gpio";
+	pinctrl-0 = <&pinctrl_sbc_csi1_i2c>;
+	pinctrl-1 = <&pinctrl_sbc_csi1_i2c_gpio>;
+	scl-gpios = <&gpio2 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+	sda-gpios = <&gpio2 1 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+};
+
+&i2c6 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default", "gpio";
+	pinctrl-0 = <&pinctrl_sbc_csi2_i2c>;
+	pinctrl-1 = <&pinctrl_sbc_csi2_i2c_gpio>;
+	scl-gpios = <&gpio2 2 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+	sda-gpios = <&gpio2 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+};
+
+&iomuxc {
+	pinctrl_sbc_csi1_i2c: sbc-csi1-i2c-grp {
+		fsl,pins = <
+			MX8MP_IOMUXC_SD1_CLK__I2C5_SCL	0x400001c2
+			MX8MP_IOMUXC_SD1_CMD__I2C5_SDA	0x400001c2
+		>;
+	};
+
+	pinctrl_sbc_csi1_i2c_gpio: sbc-csi1-i2c-gpio-grp {
+		fsl,pins = <
+			MX8MP_IOMUXC_SD1_CLK__GPIO2_IO00	0x1c2
+			MX8MP_IOMUXC_SD1_CMD__GPIO2_IO01	0x1c2
+		>;
+	};
+
+	pinctrl_sbc_csi2_i2c: sbc-csi2-i2c-grp {
+		fsl,pins = <
+			MX8MP_IOMUXC_SD1_DATA0__I2C6_SCL	0x400001c2
+			MX8MP_IOMUXC_SD1_DATA1__I2C6_SDA	0x400001c2
+		>;
+	};
+
+	pinctrl_sbc_csi2_i2c_gpio: sbc-csi2-i2c-gpio-grp {
+		fsl,pins = <
+			MX8MP_IOMUXC_SD1_DATA0__GPIO2_IO02	0x1c2
+			MX8MP_IOMUXC_SD1_DATA1__GPIO2_IO03	0x1c2
+		>;
+	};
+};

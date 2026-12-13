@@ -1,0 +1,25 @@
+#include "overlay.h"
+
+&{/chosen/overlays} {
+	overlay-mcm-imx8pv2-mipi-csi1-ar1335-mcu = "MCM-iMX8Pv2: MIPI CSI1 AR1335 MCU";
+};
+
+#include "mcm-imx8pv2_mipi-csi1.dtsi"
+
+&{/} {
+	model = "CompuLab MCM-iMX8Pv2 with ar_1335_mcu mipi csi1 enabled";
+	compatible = "compulab,mcm-imx8pv2", "fsl,imx8mp";
+};
+
+&sensor_mipi1 {
+	compatible = "aptina,ar1335_mcu", "ar1335_mcu";
+	pwdn-gpios = <&sbc_gpio 6 GPIO_ACTIVE_LOW>;
+};
+
+&mipi1_ep {
+	data-lanes = <1 2>;
+};
+
+&mipi1_sensor_ep {
+	data-lanes = <2>;
+};
