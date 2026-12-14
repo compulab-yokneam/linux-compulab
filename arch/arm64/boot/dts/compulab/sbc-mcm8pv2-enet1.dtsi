@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /* Copyright 2026 CompuLab Ltd. */
 
+#include <dt-bindings/net/micrel-ksz9131.h>
+
 &fec {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_sbc_fec>;
@@ -19,6 +21,10 @@
 		sbc_fec_phy: ethernet-phy@7 {
 			compatible = "ethernet-phy-ieee802.3-c22";
 			reg = <7>;
+			/* Green LED1: activity; yellow LED2: steady link. */
+			micrel,led-modes = <KSZ9131_LED_ACTIVITY KSZ9131_LED_LINK>;
+			/* Blink at 5/10/20 Hz for 10/100/1000 Mbps links. */
+			micrel,led-blink-rate = <5 10 20>;
 			reset-gpios = <&gpio4 24 GPIO_ACTIVE_LOW>;
 			reset-assert-us = <15000>;
 			reset-deassert-us = <100000>;

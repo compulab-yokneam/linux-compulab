@@ -34,6 +34,8 @@
 #include <linux/net_tstamp.h>
 #include <linux/gpio/consumer.h>
 
+#include <dt-bindings/net/micrel-ksz9131.h>
+
 #include "phylib.h"
 
 /* Operation Mode Strap Override */
@@ -1433,6 +1435,148 @@ static int ksz9131_led_errata(struct phy_device *phydev)
 	return phy_set_bits(phydev, 0x1e, BIT(9));
 }
 
+#define KSZ9131_LED_MODE_SELECT		0x16
+#define KSZ9131_LED_BEHAVIOR		0x17
+#define KSZ9131_LED_LEGACY_MODE		0x1a
+#define KSZ9131_LED_LEGACY_ENABLE	BIT(14)
+#define KSZ9131_LED_BEHAVIOR_UPDATE	BIT(15)
+#define KSZ9131_LED_TX_ACTIVITY_ONLY	BIT(14)
+#define KSZ9131_LED_PULSE_ENABLE		BIT(12)
+#define KSZ9131_LED_BLINK_RATE		GENMASK(11, 10)
+
+/* A single rate is fixed; three rates correspond to 10/100/1000 Mbps. */
+static int ksz9131_led_blink_config(struct phy_device *phydev,
+				    u16 *mask, u16 *value)
+{
+	const struct device_node *np = phydev->mdio.dev.of_node;
+	u32 rates[3];
+	int count, i, index = 0, ret;
+
+	*mask = 0;
+	*value = 0;
+	if (!of_find_property(np, "micrel,led-blink-rate", NULL))
+		return 0;
+
+	count = of_property_count_u32_elems(np, "micrel,led-blink-rate");
+	if (count != 1 && count != ARRAY_SIZE(rates))
+		return -EINVAL;
+
+	ret = of_property_read_u32_array(np, "micrel,led-blink-rate", rates, count);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < count; i++) {
+		switch (rates[i]) {
+		case 5:
+			rates[i] = 1;
+			break;
+		case 10:
+			rates[i] = 2;
+			break;
+		case 20:
+			rates[i] = 3;
+			break;
+		default:
+			return -EINVAL;
+		}
+	}
+
+	if (count == ARRAY_SIZE(rates)) {
+		if (phydev->speed == SPEED_100)
+			index = 1;
+		else if (phydev->speed == SPEED_1000)
+			index = 2;
+	}
+
+	*mask = KSZ9131_LED_BLINK_RATE;
+	*value = FIELD_PREP(KSZ9131_LED_BLINK_RATE, rates[index]);
+	return 0;
+}
+
+static int ksz9131_update_led_blink(struct phy_device *phydev)
+{
+	u16 mask, value;
+	int ret;
+
+	ret = ksz9131_led_blink_config(phydev, &mask, &value);
+	if (ret || !mask)
+		return ret;
+
+	return phy_modify(phydev, KSZ9131_LED_BEHAVIOR,
+			 mask | KSZ9131_LED_BEHAVIOR_UPDATE,
+			 value | KSZ9131_LED_BEHAVIOR_UPDATE);
+}
+
+static int ksz9131_config_leds(struct phy_device *phydev)
+{
+	const struct device_node *np = phydev->mdio.dev.of_node;
+	/* Index is the link-speed bitmap, shifted past the activity bit. */
+	static const u8 link_modes[] = { 0, 3, 2, 6, 1, 5, 4, 0 };
+	u32 modes[2];
+	u16 blink_mask, blink_value;
+	u16 mode_mask = 0, mode_value = 0;
+	u16 behavior_mask = KSZ9131_LED_TX_ACTIVITY_ONLY |
+			    KSZ9131_LED_PULSE_ENABLE;
+	u16 behavior_value = KSZ9131_LED_BEHAVIOR_UPDATE;
+	int count, i, ret;
+
+	if (!of_find_property(np, "micrel,led-modes", NULL)) {
+		if (of_find_property(np, "micrel,led-blink-rate", NULL))
+			return -EINVAL;
+		return 0;
+	}
+
+	count = of_property_count_u32_elems(np, "micrel,led-modes");
+	if (count < 1 || count > ARRAY_SIZE(modes))
+		return -EINVAL;
+
+	ret = of_property_read_u32_array(np, "micrel,led-modes", modes, count);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < count; i++) {
+		u16 mode;
+
+		if (modes[i] & ~KSZ9131_LED_MASK)
+			return -EINVAL;
+
+		if (!modes[i])
+			mode = 14; /* Force off. */
+		else if (modes[i] == KSZ9131_LED_ACTIVITY)
+			mode = 10; /* RX and TX activity, independently of link mode. */
+		else
+			mode = link_modes[modes[i] >> 1];
+
+		mode_mask |= 0xf << (i * 4);
+		mode_value |= mode << (i * 4);
+		/* Combination-disable bits: LED1 = bit 0, LED2 = bit 1. */
+		behavior_mask |= BIT(i) | BIT(i + 5);
+		if (modes[i] && !(modes[i] & KSZ9131_LED_ACTIVITY))
+			behavior_value |= BIT(i);
+	}
+
+	ret = ksz9131_led_blink_config(phydev, &blink_mask, &blink_value);
+	if (ret)
+		return ret;
+	behavior_mask |= blink_mask;
+	behavior_value |= blink_value;
+
+	/* Preserve reserved bits in the mode and behavior registers. */
+	ret = phy_modify(phydev, KSZ9131_LED_MODE_SELECT,
+			 mode_mask, mode_value);
+	if (ret)
+		return ret;
+
+	ret = phy_modify(phydev, KSZ9131_LED_BEHAVIOR,
+			 behavior_mask | KSZ9131_LED_BEHAVIOR_UPDATE,
+			 behavior_value);
+	if (ret)
+		return ret;
+
+	return phy_clear_bits(phydev, KSZ9131_LED_LEGACY_MODE,
+			      KSZ9131_LED_LEGACY_ENABLE);
+}
+
 static int ksz9131_config_init(struct phy_device *phydev)
 {
 	struct device_node *of_node;
@@ -1494,7 +1638,7 @@ static int ksz9131_config_init(struct phy_device *phydev)
 	if (ret < 0)
 		return ret;
 
-	return 0;
+	return ksz9131_config_leds(phydev);
 }
 
 #define MII_KSZ9131_AUTO_MDIX		0x1C
@@ -1554,13 +1698,22 @@ static int ksz9131_config_mdix(struct phy_device *phydev, u8 ctrl)
 
 static int ksz9131_read_status(struct phy_device *phydev)
 {
+	int old_speed = phydev->speed;
+	bool old_link = phydev->link;
 	int ret;
 
 	ret = ksz9131_mdix_update(phydev);
 	if (ret < 0)
 		return ret;
 
-	return genphy_read_status(phydev);
+	ret = genphy_read_status(phydev);
+	if (ret || !phydev->link)
+		return ret;
+
+	if (!old_link || old_speed != phydev->speed)
+		return ksz9131_update_led_blink(phydev);
+
+	return 0;
 }
 
 static int ksz9131_config_aneg(struct phy_device *phydev)
@@ -5824,10 +5977,16 @@ static int lan8841_suspend(struct phy_device *phydev)
 
 static int ksz9131_resume(struct phy_device *phydev)
 {
+	int ret;
+
 	if (phydev->suspended && phy_interface_is_rgmii(phydev))
 		ksz9131_config_rgmii_delay(phydev);
 
-	return kszphy_resume(phydev);
+	ret = kszphy_resume(phydev);
+	if (ret)
+		return ret;
+
+	return ksz9131_config_leds(phydev);
 }
 
 #define LAN8842_PTP_GPIO_NUM 16

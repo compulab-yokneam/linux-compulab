@@ -158,6 +158,36 @@ KSZ9031:
         no link will be established.
 
 KSZ9131:
+
+  Optional enhanced LED configuration on the PHY node:
+
+    - micrel,led-modes: One or two u32 cells for LED1 and LED2, respectively.
+      Each cell is an activity/link-speed bitmap from
+      <dt-bindings/net/micrel-ksz9131.h>: bit 0 selects RX/TX activity,
+      bit 1 selects 10 Mbps link, bit 2 selects 100 Mbps link, and bit 3
+      selects 1000 Mbps link. Zero forces the LED off. Activity alone
+      selects activity-only indication; link speeds without activity give
+      steady link indication. An omitted LED retains its mode selection.
+      Supplying this property enables enhanced mode and selects RX/TX
+      activity with blinking rather than pulse stretching. The activity
+      selection and blink behavior are shared by both LEDs.
+      Without this property, the driver leaves LED configuration unchanged.
+
+    - micrel,led-blink-rate: Optional one-cell fixed blink rate, or three
+      cells specifying rates for 10, 100 and 1000 Mbps links, respectively.
+      Each rate must be 5, 10 or 20 Hz. Requires micrel,led-modes. If omitted,
+      retain the existing blink rate (the hardware default is 2.5 Hz).
+      The three-cell form selects the rate after link-up and speed changes;
+      the 10 Mbps entry is used during initialization if speed is unknown.
+      The rate is shared by both LEDs and does not alter their mode selection.
+
+  Example (LED1 activity, LED2 steady link, speed-dependent blink):
+
+    micrel,led-modes = <KSZ9131_LED_ACTIVITY KSZ9131_LED_LINK>;
+    micrel,led-blink-rate = <5 10 20>;
+
+  Use micrel,led-blink-rate = <20> for a fixed 20 Hz blink at every speed.
+
 LAN8841:
 
   All skew control options are specified in picoseconds. The increment
