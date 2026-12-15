@@ -81,6 +81,11 @@ static int btmrvl_sdio_probe_of(struct device *dev,
 
 	card->plt_of_node = dev->of_node;
 
+	/* SDIO operation does not require a dedicated Bluetooth wake IRQ. */
+	if (!of_property_present(card->plt_of_node, "interrupts") &&
+	    !of_property_present(card->plt_of_node, "interrupts-extended"))
+		return 0;
+
 	card->plt_wake_cfg = devm_kzalloc(dev, sizeof(*card->plt_wake_cfg),
 					  GFP_KERNEL);
 	cfg = card->plt_wake_cfg;
