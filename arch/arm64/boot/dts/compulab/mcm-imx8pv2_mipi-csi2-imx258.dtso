@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#include "overlay.h"
+
+&{/chosen/overlays} {
+	overlay-mcm-imx8pv2-mipi-csi2-imx258 = "MCM-iMX8Pv2: EB-EVCAMIQL CSI2 IMX258 PDAF";
+};
+
+&{/} {
+	/* NXP's sensor driver does not manage supplies; keep CAM2 powered. */
+	evcamiql_cam2_power: regulator-evcamiql-cam2-power {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam2-power";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&sbc_3v3>;
+		gpio = <&sbc_gpio 13 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		startup-delay-us = <100000>;
+		status = "okay";
+	};
+
+	/* Voltage selection is by the adapter switches, not by software. */
+	evcamiql_cam2_vana: regulator-evcamiql-cam2-vana {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam2-vana";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&evcamiql_cam2_power>;
+	};
+
+	evcamiql_cam2_vdig: regulator-evcamiql-cam2-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam2-vdig";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		vin-supply = <&evcamiql_cam2_power>;
+	};
+
+	evcamiql_cam2_vif: regulator-evcamiql-cam2-vif {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam2-vif";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&evcamiql_cam2_power>;
+	};
+};
+
+/* The shared clock generator is on CSI1 I2C even for a CAM2-only setup. */
+&i2c5 {
+	status = "okay";
+};
+
+&evcamiql_clk {
+	status = "okay";
+};
+
+&i2c6 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	/* Module address 0x20/0x21 is the 8-bit form of 7-bit address 0x10. */
+	sensor_mipi2: sensor@10 {
+		compatible = "sony,imx258";
+		reg = <0x10>;
+		clocks = <&evcamiql_clk 1>;
+		clock-names = "csi_mclk";
+		assigned-clocks = <&evcamiql_clk 1>;
+		assigned-clock-rates = <24000000>;
+		csi_id = <1>;
+		vana-supply = <&evcamiql_cam2_vana>;
+		vdig-supply = <&evcamiql_cam2_vdig>;
+		vif-supply = <&evcamiql_cam2_vif>;
+		/* NXP drives this line low for reset, then high to run. */
+		pwn-gpios = <&sbc_gpio 12 GPIO_ACTIVE_HIGH>;
+		mclk = <24000000>;
+		mclk_source = <0>;
+
+		port {
+			mipi2_ep: endpoint {
+				clock-lanes = <0>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <1200000000>;
+				max-lane-frequency = /bits/ 64 <1200000000>;
+				max-pixel-frequency = /bits/ 64 <500000000>;
+				max-data-rate = /bits/ 64 <0>;
+				remote-endpoint = <&mipi2_sensor_ep>;
+			};
+		};
+	};
+};
+
+&mipi_csi_1 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	port@1 {
+		reg = <1>;
+		mipi2_sensor_ep: endpoint {
+			/* The NXP receiver uses the lane count, not a lane list. */
+			data-lanes = <4>;
+			csis-hs-settle = <16>;
+			remote-endpoint = <&mipi2_ep>;
+		};
+	};
+};
+
+&cameradev {
+	status = "okay";
+};
+
+/* Route CSI2 through the NXP ISP capture pipeline. */
+&isi_0 {
+	status = "disabled";
+};
+
+&isi_1 {
+	status = "disabled";
+};
+
+&isp_1 {
+	status = "okay";
+};
+
+&dewarp {
+	status = "okay";
+};

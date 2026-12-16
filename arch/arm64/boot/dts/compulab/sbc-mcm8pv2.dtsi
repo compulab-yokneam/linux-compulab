@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /* Copyright 2026 CompuLab Ltd. */
 
+#include "sbc-mcm8pv2-csi.dtsi"
+
 &{/} {
 	sbc_1v8: regulator-1v8 {
 		compatible = "regulator-fixed";

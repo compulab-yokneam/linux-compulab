@@ -1,17 +1,66 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /* Copyright 2026 CompuLab Ltd. */
 
+/*
+ * Include once from the carrier board base tree. Camera overlays reference
+ * these shared nodes so applying a second overlay cannot replace phandles
+ * still used by the first one on older bootloaders.
+ */
+
+&{/} {
+	evcamiql_ref25: evcamiql-clock-25m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <25000000>;
+	};
+};
+
 /* J4 CSI1 and CSI2 camera I2C buses, routed through the SD1 pads. */
 &i2c5 {
+	#address-cells = <1>;
+	#size-cells = <0>;
 	clock-frequency = <400000>;
 	pinctrl-names = "default", "gpio";
 	pinctrl-0 = <&pinctrl_sbc_csi1_i2c>;
 	pinctrl-1 = <&pinctrl_sbc_csi1_i2c_gpio>;
 	scl-gpios = <&gpio2 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
 	sda-gpios = <&gpio2 1 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+
+	/* R1/R2 route Si5351 control via CSI1 I2C; CLK0/CLK1 feed CAM1/CAM2. */
+	evcamiql_clk: clock-generator@60 {
+		compatible = "silabs,si5351a-msop";
+		reg = <0x60>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#clock-cells = <1>;
+		clocks = <&evcamiql_ref25>;
+		clock-names = "xtal";
+		silabs,pll-source = <0 0>, <1 0>;
+		status = "disabled";
+
+		clkout@0 {
+			reg = <0>;
+			silabs,drive-strength = <2>;
+			silabs,multisynth-source = <0>;
+			silabs,clock-source = <0>;
+			silabs,pll-master;
+			clock-frequency = <24000000>;
+		};
+
+		clkout@1 {
+			reg = <1>;
+			silabs,drive-strength = <2>;
+			silabs,multisynth-source = <1>;
+			silabs,clock-source = <0>;
+			silabs,pll-master;
+			clock-frequency = <24000000>;
+		};
+	};
 };
 
 &i2c6 {
+	#address-cells = <1>;
+	#size-cells = <0>;
 	clock-frequency = <400000>;
 	pinctrl-names = "default", "gpio";
 	pinctrl-0 = <&pinctrl_sbc_csi2_i2c>;

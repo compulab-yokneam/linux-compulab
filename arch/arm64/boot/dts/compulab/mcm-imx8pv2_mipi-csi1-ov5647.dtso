@@ -1,5 +1,4 @@
 #include "overlay.h"
-#include "sbc-mcm8pv2-csi.dtsi"
 
 &{/chosen/overlays} {
 	overlay-mcm-imx8pv2-mipi-csi1-ov5647 = "MCM-iMX8Pv2: MIPI CSI1 OV5647";

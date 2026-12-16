@@ -62,6 +62,14 @@ dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-ar1335-mcu.dtbo
 mcm-imx8pv2_mipi-csi1-ar1335-mcu-dtbs := mcm-imx8pv2.dtb mcm-imx8pv2_mipi-csi1-ar1335-mcu.dtbo
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-ar1335-mcu.dtb
 
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-imx258.dtbo
+mcm-imx8pv2_mipi-csi1-imx258-dtbs := mcm-imx8pv2.dtb mcm-imx8pv2_mipi-csi1-imx258.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-imx258.dtb
+
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi2-imx258.dtbo
+mcm-imx8pv2_mipi-csi2-imx258-dtbs := mcm-imx8pv2.dtb mcm-imx8pv2_mipi-csi2-imx258.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi2-imx258.dtb
+
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-imx219.dtbo
 mcm-imx8pv2_mipi-csi1-imx219-dtbs := mcm-imx8pv2.dtb mcm-imx8pv2_mipi-csi1-imx219.dtbo
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2_mipi-csi1-imx219.dtb
