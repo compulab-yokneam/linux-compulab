@@ -13,7 +13,7 @@
  * Copyright (C) 2018 Intel Corporation
  *
  */
-//Copyright 2025 NXP
+//Copyright 2025-2026 NXP
 
 #include <linux/clk.h>
 #include <linux/delay.h>

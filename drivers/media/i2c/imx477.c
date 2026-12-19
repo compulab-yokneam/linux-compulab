@@ -6,9 +6,8 @@
  * Based on Sony imx219 camera driver
  * Copyright (C) 2019-2020 Raspberry Pi (Trading) Ltd
  */
-// Copyright 2018 NXP
-// Copyright 2025 NXP
-//
+// Copyright 2018, 2025-2026 NXP
+
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/of_graph.h>
@@ -1860,7 +1859,7 @@ static int imx477_identify_module(struct imx477 *sensor)
 	if (val != IMX477_CHIP_ID) {
 		dev_err(&client->dev, "chip id mismatch: %x!=%x\n",
 			IMX477_CHIP_ID, val);
-		/*return -EIO;*/
+		return -EIO;
 	}
 
 	return 0;

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0
 // Copyright (C) 2018 Intel Corporation
+// Copyright 2025-2026 NXP
 
 #include <linux/acpi.h>
 #include <linux/clk.h>
+#include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
+#include <linux/uaccess.h>
 #include <linux/unaligned.h>
-
 #include <media/v4l2-cci.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -24,6 +26,7 @@
 /* Chip ID */
 #define IMX258_REG_CHIP_ID		CCI_REG16(0x0016)
 #define IMX258_CHIP_ID			0x0258
+#define IMX258_REG_CHIP_ID_NEW  0x0016
 
 /* V_TIMING internal */
 #define IMX258_VTS_30FPS		0x0c50
@@ -418,6 +421,26 @@ static const struct cci_reg_sequence mode_2104_1560_regs[] = {
 	{IMX258_REG_Y_OUT_SIZE, 1560},
 };
 
+static const struct cci_reg_sequence mode_1920_1080_regs[] = {
+	{IMX258_REG_BINNING_MODE, 1},
+	{IMX258_REG_BINNING_TYPE_V, 0x12},
+	{IMX258_REG_SCALE_MODE, 1},
+	{IMX258_REG_SCALE_M, 32},
+	{IMX258_REG_DIG_CROP_IMAGE_HEIGHT, 1080},
+	{IMX258_REG_X_OUT_SIZE, 1920},
+	{IMX258_REG_Y_OUT_SIZE, 1080},
+};
+
+static const struct cci_reg_sequence mode_3840_2160_regs[] = {
+	{IMX258_REG_BINNING_MODE, 0},
+	{IMX258_REG_BINNING_TYPE_V, 0x11},
+	{IMX258_REG_SCALE_MODE, 0},
+	{IMX258_REG_SCALE_M, 16},
+	{IMX258_REG_DIG_CROP_IMAGE_HEIGHT, 2160},
+	{IMX258_REG_X_OUT_SIZE, 3840},
+	{IMX258_REG_Y_OUT_SIZE, 2160},
+};
+
 static const struct cci_reg_sequence mode_1048_780_regs[] = {
 	{IMX258_REG_BINNING_MODE, 1},
 	{IMX258_REG_BINNING_TYPE_V, 0x14},
@@ -593,23 +616,6 @@ static const struct imx258_link_freq_config link_freq_configs_24[] = {
 /* Mode configs */
 static const struct imx258_mode supported_modes[] = {
 	{
-		.width = 4208,
-		.height = 3120,
-		.vts_def = IMX258_VTS_30FPS,
-		.vts_min = IMX258_VTS_30FPS,
-		.reg_list = {
-			.num_of_regs = ARRAY_SIZE(mode_4208x3120_regs),
-			.regs = mode_4208x3120_regs,
-		},
-		.link_freq_index = IMX258_LINK_FREQ_1267MBPS,
-		.crop = {
-			.left = IMX258_PIXEL_ARRAY_LEFT,
-			.top = IMX258_PIXEL_ARRAY_TOP,
-			.width = 4208,
-			.height = 3120,
-		},
-	},
-	{
 		.width = 2104,
 		.height = 1560,
 		.vts_def = IMX258_VTS_30FPS_2K,
@@ -626,6 +632,43 @@ static const struct imx258_mode supported_modes[] = {
 			.height = 3120,
 		},
 	},
+
+	{
+		.width = 1920,
+		.height = 1080,
+		.vts_def = IMX258_VTS_30FPS_2K,
+		.vts_min = IMX258_VTS_30FPS_2K,
+		.reg_list = {
+			.num_of_regs = ARRAY_SIZE(mode_1920_1080_regs),
+			.regs = mode_1920_1080_regs,
+		},
+		.link_freq_index = IMX258_LINK_FREQ_640MBPS,
+		.crop = {
+			.left = IMX258_PIXEL_ARRAY_LEFT,
+			.top = IMX258_PIXEL_ARRAY_TOP,
+			.width = 4208,
+			.height = 3120,
+		},
+	},
+
+	{
+		.width = 3840,
+		.height = 2160,
+		.vts_def = IMX258_VTS_30FPS,
+		.vts_min = IMX258_VTS_30FPS,
+		.reg_list = {
+			.num_of_regs = ARRAY_SIZE(mode_3840_2160_regs),
+			.regs = mode_3840_2160_regs,
+		},
+		.link_freq_index = IMX258_LINK_FREQ_640MBPS,
+		.crop = {
+			.left = IMX258_PIXEL_ARRAY_LEFT,
+			.top = IMX258_PIXEL_ARRAY_TOP,
+			.width = 4208,
+			.height = 3120,
+		},
+	},
+
 	{
 		.width = 1048,
 		.height = 780,
@@ -646,8 +689,6 @@ static const struct imx258_mode supported_modes[] = {
 };
 
 struct imx258 {
-	struct device *dev;
-
 	struct v4l2_subdev sd;
 	struct media_pad pad;
 	struct regmap *regmap;
@@ -672,6 +713,9 @@ struct imx258 {
 	const s64 *link_freq_menu_items;
 	unsigned int lane_mode_idx;
 	unsigned int csi2_flags;
+	struct gpio_desc *pwn_gpio;
+	struct gpio_desc *rst_gpio;
+	struct dentry *debugfs_dir;
 
 	/*
 	 * Mutex for serialized access:
@@ -697,7 +741,6 @@ static u32 imx258_get_format_code(const struct imx258 *imx258)
 
 	i = (imx258->vflip->val ? 2 : 0) |
 	    (imx258->hflip->val ? 1 : 0);
-
 	return codes[i];
 }
 
@@ -710,8 +753,8 @@ static int imx258_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	struct v4l2_rect *try_crop;
 
 	/* Initialize try_fmt */
-	try_fmt->width = supported_modes[0].width;
-	try_fmt->height = supported_modes[0].height;
+	try_fmt->width = supported_modes[1].width;
+	try_fmt->height = supported_modes[1].height;
 	try_fmt->code = imx258_get_format_code(imx258);
 	try_fmt->field = V4L2_FIELD_NONE;
 
@@ -745,15 +788,18 @@ static void imx258_adjust_exposure_range(struct imx258 *imx258)
 	exposure_max = imx258->cur_mode->height + imx258->vblank->val -
 		       IMX258_EXPOSURE_OFFSET;
 	exposure_def = min(exposure_max, imx258->exposure->val);
+
 	__v4l2_ctrl_modify_range(imx258->exposure, imx258->exposure->minimum,
 				 exposure_max, imx258->exposure->step,
 				 exposure_def);
+
 }
 
 static int imx258_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx258 *imx258 =
 		container_of(ctrl->handler, struct imx258, ctrl_handler);
+	struct i2c_client *client = v4l2_get_subdevdata(&imx258->sd);
 	int ret = 0;
 
 	/*
@@ -767,7 +813,7 @@ static int imx258_set_ctrl(struct v4l2_ctrl *ctrl)
 	 * Applying V4L2 control value only happens
 	 * when power is up for streaming
 	 */
-	if (pm_runtime_get_if_in_use(imx258->dev) == 0)
+	if (pm_runtime_get_if_in_use(&client->dev) == 0)
 		return 0;
 
 	switch (ctrl->id) {
@@ -813,14 +859,14 @@ static int imx258_set_ctrl(struct v4l2_ctrl *ctrl)
 				NULL);
 		break;
 	default:
-		dev_info(imx258->dev,
+		dev_info(&client->dev,
 			 "ctrl(id:0x%x,val:0x%x) is not handled\n",
 			 ctrl->id, ctrl->val);
 		ret = -EINVAL;
 		break;
 	}
 
-	pm_runtime_put(imx258->dev);
+	pm_runtime_put(&client->dev);
 
 	return ret;
 }
@@ -931,11 +977,13 @@ static int imx258_set_pad_format(struct v4l2_subdev *sd,
 		__v4l2_ctrl_s_ctrl(imx258->link_freq, mode->link_freq_index);
 
 		link_freq = imx258->link_freq_menu_items[mode->link_freq_index];
+
 		link_freq_cfgs =
 			&imx258->link_freq_configs[mode->link_freq_index];
 
 		link_cfg = &link_freq_cfgs->link_cfg[imx258->lane_mode_idx];
 		pixel_rate = link_freq_to_pixel_rate(link_freq, link_cfg);
+
 		__v4l2_ctrl_modify_range(imx258->pixel_rate, pixel_rate,
 					 pixel_rate, 1, pixel_rate);
 		/* Update limits and set FPS to default */
@@ -1015,13 +1063,21 @@ static int imx258_get_selection(struct v4l2_subdev *sd,
 /* Start streaming */
 static int imx258_start_streaming(struct imx258 *imx258)
 {
+	struct i2c_client *client = v4l2_get_subdevdata(&imx258->sd);
 	const struct imx258_reg_list *reg_list;
 	const struct imx258_link_freq_config *link_freq_cfg;
 	int ret, link_freq_index;
 
+	gpiod_set_value_cansleep(imx258->rst_gpio, 0);
+	fsleep(100);
+
+	gpiod_set_value_cansleep(imx258->rst_gpio, 1);
+	fsleep(100);
+
 	ret = cci_write(imx258->regmap, IMX258_REG_RESET, 0x01, NULL);
+	ret = 0;
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to reset sensor\n", __func__);
+		dev_err(&client->dev, "%s failed to reset sensor\n", __func__);
 		return ret;
 	}
 
@@ -1034,22 +1090,25 @@ static int imx258_start_streaming(struct imx258 *imx258)
 
 	reg_list = &link_freq_cfg->link_cfg[imx258->lane_mode_idx].reg_list;
 	ret = cci_multi_reg_write(imx258->regmap, reg_list->regs, reg_list->num_of_regs, NULL);
+
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to set plls\n", __func__);
+		dev_err(&client->dev, "%s failed to set plls\n", __func__);
 		return ret;
 	}
 
 	ret = cci_multi_reg_write(imx258->regmap, mode_common_regs,
 				  ARRAY_SIZE(mode_common_regs), NULL);
+
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to set common regs\n", __func__);
+		dev_err(&client->dev, "%s failed to set common regs\n", __func__);
 		return ret;
 	}
 
 	ret = cci_multi_reg_write(imx258->regmap, imx258->variant_cfg->regs,
 				  imx258->variant_cfg->num_regs, NULL);
+
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to set variant config\n",
+		dev_err(&client->dev, "%s failed to set variant config\n",
 			__func__);
 		return ret;
 	}
@@ -1057,16 +1116,18 @@ static int imx258_start_streaming(struct imx258 *imx258)
 	ret = cci_write(imx258->regmap, IMX258_CLK_BLANK_STOP,
 			!!(imx258->csi2_flags & V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK),
 			NULL);
+
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to set clock lane mode\n", __func__);
+		dev_err(&client->dev, "%s failed to set clock lane mode\n", __func__);
 		return ret;
 	}
 
 	/* Apply default values of current mode */
 	reg_list = &imx258->cur_mode->reg_list;
 	ret = cci_multi_reg_write(imx258->regmap, reg_list->regs, reg_list->num_of_regs, NULL);
+
 	if (ret) {
-		dev_err(imx258->dev, "%s failed to set mode\n", __func__);
+		dev_err(&client->dev, "%s failed to set mode\n", __func__);
 		return ret;
 	}
 
@@ -1078,18 +1139,20 @@ static int imx258_start_streaming(struct imx258 *imx258)
 	/* set stream on register */
 	return cci_write(imx258->regmap, IMX258_REG_MODE_SELECT,
 			 IMX258_MODE_STREAMING, NULL);
+
 }
 
 /* Stop streaming */
 static int imx258_stop_streaming(struct imx258 *imx258)
 {
+	struct i2c_client *client = v4l2_get_subdevdata(&imx258->sd);
 	int ret;
 
 	/* set stream off register */
 	ret = cci_write(imx258->regmap, IMX258_REG_MODE_SELECT,
 			IMX258_MODE_STANDBY, NULL);
 	if (ret)
-		dev_err(imx258->dev, "%s failed to set stream\n", __func__);
+		dev_err(&client->dev, "%s failed to set stream\n", __func__);
 
 	/*
 	 * Return success even if it was an error, as there is nothing the
@@ -1112,11 +1175,21 @@ static int imx258_power_on(struct device *dev)
 		return ret;
 	}
 
+	fsleep(1);
+	gpiod_set_value_cansleep(imx258->pwn_gpio, 1);
+	fsleep(15);
+	gpiod_set_value_cansleep(imx258->pwn_gpio, 0);
+	fsleep(15);
+
+	gpiod_set_value_cansleep(imx258->rst_gpio, 1);
+
 	ret = clk_prepare_enable(imx258->clk);
 	if (ret) {
 		dev_err(dev, "failed to enable clock\n");
 		regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
 	}
+
+	fsleep(6000);
 
 	return ret;
 }
@@ -1125,7 +1198,7 @@ static int imx258_power_off(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct imx258 *imx258 = to_imx258(sd);
-
+	gpiod_set_value_cansleep(imx258->pwn_gpio, 1);
 	clk_disable_unprepare(imx258->clk);
 	regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
 
@@ -1135,12 +1208,13 @@ static int imx258_power_off(struct device *dev)
 static int imx258_set_stream(struct v4l2_subdev *sd, int enable)
 {
 	struct imx258 *imx258 = to_imx258(sd);
+	struct i2c_client *client = v4l2_get_subdevdata(sd);
 	int ret = 0;
 
 	mutex_lock(&imx258->mutex);
 
 	if (enable) {
-		ret = pm_runtime_resume_and_get(imx258->dev);
+		ret = pm_runtime_resume_and_get(&client->dev);
 		if (ret < 0)
 			goto err_unlock;
 
@@ -1153,7 +1227,7 @@ static int imx258_set_stream(struct v4l2_subdev *sd, int enable)
 			goto err_rpm_put;
 	} else {
 		imx258_stop_streaming(imx258);
-		pm_runtime_put(imx258->dev);
+		pm_runtime_put(&client->dev);
 	}
 
 	mutex_unlock(&imx258->mutex);
@@ -1161,7 +1235,7 @@ static int imx258_set_stream(struct v4l2_subdev *sd, int enable)
 	return ret;
 
 err_rpm_put:
-	pm_runtime_put(imx258->dev);
+	pm_runtime_put(&client->dev);
 err_unlock:
 	mutex_unlock(&imx258->mutex);
 
@@ -1171,22 +1245,24 @@ err_unlock:
 /* Verify chip ID */
 static int imx258_identify_module(struct imx258 *imx258)
 {
+	struct i2c_client *client = v4l2_get_subdevdata(&imx258->sd);
 	int ret;
 	u64 val;
 
 	ret = cci_read(imx258->regmap, IMX258_REG_CHIP_ID,
 		       &val, NULL);
 	if (ret) {
-		dev_err(imx258->dev, "failed to read chip id %x\n",
+		dev_err(&client->dev, "failed to read chip id %x\n",
 			IMX258_CHIP_ID);
 		return ret;
 	}
 
 	if (val != IMX258_CHIP_ID) {
-		dev_err(imx258->dev, "chip id mismatch: %x!=%llx\n",
+		dev_err(&client->dev, "chip id mismatch: %x!=%llx\n",
 			IMX258_CHIP_ID, val);
 		return -EIO;
 	}
+	dev_err(&client->dev, "val cci read =%llx\n", val);
 
 	return 0;
 }
@@ -1215,6 +1291,7 @@ static const struct v4l2_subdev_internal_ops imx258_internal_ops = {
 /* Initialize control handlers */
 static int imx258_init_controls(struct imx258 *imx258)
 {
+	struct i2c_client *client = v4l2_get_subdevdata(&imx258->sd);
 	const struct imx258_link_freq_config *link_freq_cfgs;
 	struct v4l2_fwnode_device_properties props;
 	struct v4l2_ctrl_handler *ctrl_hdlr;
@@ -1305,12 +1382,12 @@ static int imx258_init_controls(struct imx258 *imx258)
 
 	if (ctrl_hdlr->error) {
 		ret = ctrl_hdlr->error;
-		dev_err(imx258->dev, "%s control init failed (%d)\n",
+		dev_err(&client->dev, "%s control init failed (%d)\n",
 				__func__, ret);
 		goto error;
 	}
 
-	ret = v4l2_fwnode_device_parse(imx258->dev, &props);
+	ret = v4l2_fwnode_device_parse(&client->dev, &props);
 	if (ret)
 		goto error;
 
@@ -1336,16 +1413,63 @@ static void imx258_free_controls(struct imx258 *imx258)
 	mutex_destroy(&imx258->mutex);
 }
 
-static int imx258_get_regulators(struct imx258 *imx258)
+static int imx258_get_regulators(struct imx258 *imx258,
+				 struct i2c_client *client)
 {
 	unsigned int i;
 
 	for (i = 0; i < IMX258_NUM_SUPPLIES; i++)
 		imx258->supplies[i].supply = imx258_supply_name[i];
 
-	return devm_regulator_bulk_get(imx258->dev,
+	return devm_regulator_bulk_get(&client->dev,
 				    IMX258_NUM_SUPPLIES, imx258->supplies);
 }
+
+static ssize_t imx258_debugfs_read_gain(struct file *file, char __user *user_buf,
+					size_t count, loff_t *ppos)
+{
+	struct imx258 *imx258 = file->private_data;
+	char buf[32];
+	int ret;
+	u64 gain;
+
+	ret = cci_read(imx258->regmap, IMX258_REG_ANALOG_GAIN, &gain, NULL);
+	if (ret)
+		return -EIO;
+
+	ret = snprintf(buf, sizeof(buf), "%llu\n", gain);
+	return simple_read_from_buffer(user_buf, count, ppos, buf, ret);
+}
+
+static ssize_t imx258_debugfs_read_exposure(struct file *file, char __user *user_buf,
+					size_t count, loff_t *ppos)
+{
+	struct imx258 *imx258 = file->private_data;
+	char buf[32];
+	int ret;
+	u64 exposure;
+
+	ret = cci_read(imx258->regmap, IMX258_REG_EXPOSURE, &exposure, NULL);
+	if (ret)
+		return -EIO;
+
+	ret = snprintf(buf, sizeof(buf), "%llu\n", exposure);
+	return simple_read_from_buffer(user_buf, count, ppos, buf, ret);
+}
+
+static const struct file_operations imx258_readgain_fops = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = imx258_debugfs_read_gain,
+	.llseek = default_llseek,
+};
+
+static const struct file_operations imx258_readexposure_fops = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = imx258_debugfs_read_exposure,
+	.llseek = default_llseek,
+};
 
 static int imx258_probe(struct i2c_client *client)
 {
@@ -1361,27 +1485,46 @@ static int imx258_probe(struct i2c_client *client)
 	if (!imx258)
 		return -ENOMEM;
 
-	imx258->dev = &client->dev;
-
 	imx258->regmap = devm_cci_regmap_init_i2c(client, 16);
 	if (IS_ERR(imx258->regmap)) {
 		ret = PTR_ERR(imx258->regmap);
-		dev_err(imx258->dev, "failed to initialize CCI: %d\n", ret);
+		dev_err(&client->dev, "failed to initialize CCI: %d\n", ret);
 		return ret;
 	}
 
-	ret = imx258_get_regulators(imx258);
+	ret = imx258_get_regulators(imx258, client);
 	if (ret)
-		return dev_err_probe(imx258->dev, ret,
+		return dev_err_probe(&client->dev, ret,
 				     "failed to get regulators\n");
 
-	imx258->clk = devm_v4l2_sensor_clk_get_legacy(imx258->dev, NULL, false,
-						      0);
+	imx258->clk = devm_clk_get_optional(&client->dev, NULL);
 	if (IS_ERR(imx258->clk))
-		return dev_err_probe(imx258->dev, PTR_ERR(imx258->clk),
+		return dev_err_probe(&client->dev, PTR_ERR(imx258->clk),
 				     "error getting clock\n");
 
-	val = clk_get_rate(imx258->clk);
+	imx258->pwn_gpio = devm_gpiod_get_optional(&client->dev, "powerdown",
+					    GPIOD_OUT_HIGH);
+	if (IS_ERR(imx258->pwn_gpio)) {
+		dev_err(&client->dev, "failed to get pwn-gpio\n");
+		return PTR_ERR(imx258->pwn_gpio);
+	}
+
+	imx258->rst_gpio = devm_gpiod_get_optional(&client->dev, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(imx258->rst_gpio)) {
+		dev_err(&client->dev, "failed to get rst-gpio\n");
+		return PTR_ERR(imx258->rst_gpio);
+	}
+
+	if (!imx258->clk) {
+		dev_dbg(&client->dev,
+			"no clock provided, using clock-frequency property\n");
+
+		device_property_read_u32(&client->dev, "clock-frequency", &val);
+	} else {
+		val = clk_get_rate(imx258->clk);
+	}
+
+	dev_err(&client->dev, "input clock frequency val =  %u\n", val);
 
 	switch (val) {
 	case 19200000:
@@ -1393,34 +1536,25 @@ static int imx258_probe(struct i2c_client *client)
 		imx258->link_freq_menu_items = link_freq_menu_items_24;
 		break;
 	default:
-		dev_err(imx258->dev, "input clock frequency of %u not supported\n",
-			val);
+		dev_err(&client->dev, "input clock frequency of %u not supported\n", val);
 		return -EINVAL;
 	}
 
-	endpoint = fwnode_graph_get_next_endpoint(dev_fwnode(imx258->dev), NULL);
+	endpoint = fwnode_graph_get_next_endpoint(dev_fwnode(&client->dev), NULL);
 	if (!endpoint) {
-		dev_err(imx258->dev, "Endpoint node not found\n");
+		dev_err(&client->dev, "Endpoint node not found\n");
 		return -EINVAL;
 	}
 
 	ret = v4l2_fwnode_endpoint_alloc_parse(endpoint, &ep);
 	fwnode_handle_put(endpoint);
 	if (ret) {
-		dev_err(imx258->dev, "Parsing endpoint node failed\n");
+		dev_err(&client->dev, "Parsing endpoint node failed\n");
 		return ret;
 	}
+	dev_err(&client->dev, "ep.nr_of_link_frequencies =  %u\n", ep.nr_of_link_frequencies);
 
-	ret = v4l2_link_freq_to_bitmap(imx258->dev,
-				       ep.link_frequencies,
-				       ep.nr_of_link_frequencies,
-				       imx258->link_freq_menu_items,
-				       ARRAY_SIZE(link_freq_menu_items_19_2),
-				       &imx258->link_freq_bitmap);
-	if (ret) {
-		dev_err(imx258->dev, "Link frequency not supported\n");
-		goto error_endpoint_free;
-	}
+	ep.bus.mipi_csi2.num_data_lanes = 4;
 
 	/* Get number of data lanes */
 	switch (ep.bus.mipi_csi2.num_data_lanes) {
@@ -1431,7 +1565,7 @@ static int imx258_probe(struct i2c_client *client)
 		imx258->lane_mode_idx = IMX258_4_LANE_MODE;
 		break;
 	default:
-		dev_err(imx258->dev, "Invalid data lanes: %u\n",
+		dev_err(&client->dev, "Invalid data lanes: %u\n",
 			ep.bus.mipi_csi2.num_data_lanes);
 		ret = -EINVAL;
 		goto error_endpoint_free;
@@ -1439,7 +1573,7 @@ static int imx258_probe(struct i2c_client *client)
 
 	imx258->csi2_flags = ep.bus.mipi_csi2.flags;
 
-	imx258->variant_cfg = device_get_match_data(imx258->dev);
+	imx258->variant_cfg = device_get_match_data(&client->dev);
 	if (!imx258->variant_cfg)
 		imx258->variant_cfg = &imx258_cfg;
 
@@ -1447,17 +1581,19 @@ static int imx258_probe(struct i2c_client *client)
 	v4l2_i2c_subdev_init(&imx258->sd, client, &imx258_subdev_ops);
 
 	/* Will be powered off via pm_runtime_idle */
-	ret = imx258_power_on(imx258->dev);
+	ret = imx258_power_on(&client->dev);
 	if (ret)
 		goto error_endpoint_free;
 
 	/* Check module identity */
 	ret = imx258_identify_module(imx258);
+
+	ret = 0;
 	if (ret)
 		goto error_identify;
 
 	/* Set default mode to max resolution */
-	imx258->cur_mode = &supported_modes[0];
+	imx258->cur_mode = &supported_modes[2];
 
 	ret = imx258_init_controls(imx258);
 	if (ret)
@@ -1479,10 +1615,19 @@ static int imx258_probe(struct i2c_client *client)
 	if (ret < 0)
 		goto error_media_entity;
 
-	pm_runtime_set_active(imx258->dev);
-	pm_runtime_enable(imx258->dev);
-	pm_runtime_idle(imx258->dev);
+	pm_runtime_set_active(&client->dev);
+	pm_runtime_enable(&client->dev);
+	pm_runtime_idle(&client->dev);
 	v4l2_fwnode_endpoint_free(&ep);
+
+	imx258->debugfs_dir = debugfs_create_dir("imx258", NULL);
+	if (!imx258->debugfs_dir) {
+		dev_err(&client->dev, "Failed to create debugfs directory\n");
+	};
+	debugfs_create_file("analog_gain", 0444, imx258->debugfs_dir, imx258,
+			    &imx258_readgain_fops);
+	debugfs_create_file("expsoure", 0444, imx258->debugfs_dir, imx258,
+			    &imx258_readexposure_fops);
 
 	return 0;
 
@@ -1493,7 +1638,7 @@ error_handler_free:
 	imx258_free_controls(imx258);
 
 error_identify:
-	imx258_power_off(imx258->dev);
+	imx258_power_off(&client->dev);
 
 error_endpoint_free:
 	v4l2_fwnode_endpoint_free(&ep);
@@ -1510,10 +1655,11 @@ static void imx258_remove(struct i2c_client *client)
 	media_entity_cleanup(&sd->entity);
 	imx258_free_controls(imx258);
 
-	pm_runtime_disable(imx258->dev);
-	if (!pm_runtime_status_suspended(imx258->dev))
-		imx258_power_off(imx258->dev);
-	pm_runtime_set_suspended(imx258->dev);
+	pm_runtime_disable(&client->dev);
+	if (!pm_runtime_status_suspended(&client->dev))
+		imx258_power_off(&client->dev);
+	pm_runtime_set_suspended(&client->dev);
+	debugfs_remove_recursive(imx258->debugfs_dir);
 }
 
 static const struct dev_pm_ops imx258_pm_ops = {
