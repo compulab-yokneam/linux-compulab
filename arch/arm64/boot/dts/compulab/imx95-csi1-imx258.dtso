@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright 2026 CompuLab Ltd.
+ * EB-EVCAMIQL CAM1 on SB-UCMIMX95 J4 (CSI1).
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+
+&{/} {
+	/* The adapter supplies its own clock; no SoC MCLK pin is connected. */
+	evcamiql_ref25: evcamiql-clock-25m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <25000000>;
+	};
+
+	/* J4 pin 20: CSI1_CTRL -> adapter CAM1 PWR_EN. */
+	evcamiql_cam1_power: regulator-evcamiql-cam1-power {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-power";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pca9555 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+	};
+
+	/* Set the adapter switches to these voltages before powering on. */
+	evcamiql_cam1_vana: regulator-evcamiql-cam1-vana {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vana";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+
+	evcamiql_cam1_vdig: regulator-evcamiql-cam1-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vdig";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+
+	evcamiql_cam1_vif: regulator-evcamiql-cam1-vif {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vif";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+};
+
+&lpi2c8 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* Adapter R1/R3 route Si5351 control through CSI1 I2C. */
+	evcamiql_clk: clock-generator@60 {
+		compatible = "silabs,si5351a-msop";
+		reg = <0x60>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#clock-cells = <1>;
+		clocks = <&evcamiql_ref25>;
+		clock-names = "xtal";
+		silabs,pll-source = <0 0>, <1 0>;
+
+		clkout@0 {
+			reg = <0>;
+			silabs,drive-strength = <2>;
+			silabs,multisynth-source = <0>;
+			silabs,clock-source = <0>;
+			silabs,pll-master;
+			clock-frequency = <24000000>;
+		};
+	};
+
+	/* Module address 0x20/0x21 corresponds to 7-bit I2C address 0x10. */
+	imx258: camera@10 {
+		compatible = "sony,imx258-pdaf";
+		reg = <0x10>;
+		clocks = <&evcamiql_clk 0>;
+		assigned-clocks = <&evcamiql_clk 0>;
+		assigned-clock-rates = <24000000>;
+		vana-supply = <&evcamiql_cam1_vana>;
+		vdig-supply = <&evcamiql_cam1_vdig>;
+		vif-supply = <&evcamiql_cam1_vif>;
+		/* J4 pin 23; this BSP's driver writes logical 1 to run. */
+		reset-gpios = <&pca9555 7 GPIO_ACTIVE_HIGH>;
+		orientation = <2>;
+		rotation = <0>;
+
+		port {
+			imx258_mipi_0_ep: endpoint {
+				remote-endpoint = <&mipi_csi0_ep>;
+				data-lanes = <1 2 3 4>;
+				clock-lanes = <0>;
+				/* Match the driver's 24 MHz input-clock modes. */
+				link-frequencies = /bits/ 64 <636000000 321000000>;
+			};
+		};
+	};
+};
+
+&dphy_rx {
+	status = "okay";
+};
+
+&mipi_csi0 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			mipi_csi0_ep: endpoint {
+				remote-endpoint = <&imx258_mipi_0_ep>;
+				data-lanes = <1 2 3 4>;
+				clock-lanes = <0>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			mipi_csi0_out: endpoint {
+				remote-endpoint = <&formatter_0_in>;
+			};
+		};
+	};
+};
+
+&csi_pixel_formatter_0 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			formatter_0_in: endpoint {
+				remote-endpoint = <&mipi_csi0_out>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			formatter_0_out: endpoint {
+				remote-endpoint = <&isi_in_2>;
+			};
+		};
+	};
+};
+
+&isi {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@2 {
+			reg = <2>;
+
+			isi_in_2: endpoint {
+				remote-endpoint = <&formatter_0_out>;
+			};
+		};
+	};
+};
+
+&neoisp0 {
+	status = "okay";
+};
