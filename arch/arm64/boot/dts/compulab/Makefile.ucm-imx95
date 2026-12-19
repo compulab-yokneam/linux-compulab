@@ -12,6 +12,8 @@ dtb-$(CONFIG_ARCH_MXC) += imx95-spidev.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-ap1302.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-ap1302.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx219.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx258.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-imx258.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx477.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-a1-neoisp.dtbo
 
@@ -53,3 +55,31 @@ ucm-imx95-evk-csi1-imx477-dtbs := ucm-imx95-evk.dtb \
 		imx95-csi1-imx477.dtbo
 
 dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-evk-csi1-imx477.dtb
+
+ucm-imx95-evk-csi1-imx258-dtbs := ucm-imx95-evk.dtb \
+		imx95-csi1-imx258.dtbo
+
+dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-evk-csi1-imx258.dtb
+
+ucm-imx95-a1-evk-csi1-imx258-dtbs := ucm-imx95-evk.dtb \
+		imx95-csi1-imx258.dtbo \
+		imx95-a1-neoisp.dtbo
+
+dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-a1-evk-csi1-imx258.dtb
+
+ucm-imx95-evk-csi2-imx258-dtbs := ucm-imx95-evk.dtb \
+		imx95-csi2-imx258.dtbo
+
+dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-evk-csi2-imx258.dtb
+
+ucm-imx95-evk-dual-imx258-dtbs := ucm-imx95-evk.dtb \
+		imx95-csi1-imx258.dtbo \
+		imx95-csi2-imx258.dtbo
+
+dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-evk-dual-imx258.dtb
+
+ucm-imx95-a1-evk-csi2-imx258-dtbs := ucm-imx95-evk.dtb \
+		imx95-csi2-imx258.dtbo \
+		imx95-a1-neoisp.dtbo
+
+dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-a1-evk-csi2-imx258.dtb

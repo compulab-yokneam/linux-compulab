@@ -829,3 +829,5 @@
 			       <361267200>, <49152000>;
 	status = "okay";
 };
+
+#include "ucm-imx95-evcamiql.dtsi"
