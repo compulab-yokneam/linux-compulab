@@ -1,0 +1,42 @@
+MCM-iMX8Pv2 / EB-EVCAMIQL AR0830 cameras
+======================================
+
+The AR0830 overlays follow the EB-EVCAMIQL wiring used by the IMX258 overlays,
+with sensor settings from NXP's imx8mp-evk-ar0830.dts and AR0830 vvcam driver.
+
+Build targets (ARCH=arm64):
+
+  compulab/mcm-imx8pv2_mipi-csi1-ar0830.dtbo
+  compulab/mcm-imx8pv2_mipi-csi2-ar0830.dtbo
+  compulab/mcm-imx8pv2_mipi-csi1-ar0830.dtb
+  compulab/mcm-imx8pv2_mipi-csi2-ar0830.dtb
+  compulab/mcm-imx8pv2_mipi-dual-ar0830.dtb
+
+Each single-camera DTB combines mcm-imx8pv2.dtb (including its default display
+configuration) with the corresponding overlay. The dual DTB combines the same
+base with both AR0830 overlays. Alternatively, apply either or both .dtbo files
+to the matching rebuilt mcm-imx8pv2.dtb using the existing bootloader overlay
+mechanism. Select one sensor overlay per connector.
+
+CSI1 uses I2C5, Si5351 CLK0, csi_id 0 and ISP0. CSI2 uses I2C6, Si5351 CLK1,
+csi_id 1 and ISP1. Both sensors use onsemi,ar0830 at 7-bit address 0x36,
+a 20 MHz input clock, four CSI-2 data lanes and csis-hs-settle 23. CSI2-only
+operation also enables I2C5 because the shared Si5351 is controlled on that bus.
+Shared clock/pinctrl nodes remain in the base tree to preserve phandles when
+both overlays are applied.
+
+Adapter power enable is held on through sbc_gpio GPIO8 (CAM1) or GPIO13 (CAM2).
+The AR0830 reset input is sbc_gpio GPIO7 or GPIO12, respectively. The power
+regulator owns adapter enable, so it is not also assigned as the driver's
+optional pwn-gpios. The driver's AVDD, DVDD and DOVDD supplies are described as
+2.8 V, 1.5 V and 1.8 V fixed rails. Set the adapter voltage switches accordingly;
+the device tree does not program these physical voltages. In particular, the
+AR0830 core rail differs from the IMX258's 1.2 V core rail.
+
+Use the matching NXP out-of-tree ar0830 vvcam module and AR0830-enabled isp-imx
+userspace. These overlays do not add that kernel module or its packaging.
+The existing compulab_v8_defconfig already enables the Si5351 clock driver.
+Both CSI receivers are routed through the ISP capture path, with ISI disabled.
+
+Hardware capture, reset/power timing and simultaneous 4K throughput still
+require validation on the target board.
