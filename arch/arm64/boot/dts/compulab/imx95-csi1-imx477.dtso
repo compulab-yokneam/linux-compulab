@@ -10,6 +10,14 @@
 #include "../freescale/imx95-clock.h"
 #include "../freescale/imx95-pinfunc.h"
 
+&{/} {
+	imx477_xclk: imx477-xclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+};
+
 &pca9555 {
     mipi-csi-poweron-hog {
         gpio-hog;
@@ -23,6 +31,7 @@
 
     #address-cells = <1>;
     #size-cells = <0>;
+    clock-frequency = <100000>;
     status = "okay";
 
     imx477: imx477@1a {
@@ -35,8 +44,8 @@
         rotation = <0>;
         status = "okay";
 
-        //clock-names = "xclk";
-        clocks = <&scmi_clk IMX95_CLK_LPI2C8>;
+	clock-names = "xclk";
+	clocks = <&imx477_xclk>;
 
         port {
             imx477_mipi_0_ep: endpoint {
