@@ -74,6 +74,7 @@
 		pwn-gpios = <&sbc_gpio 7 GPIO_ACTIVE_HIGH>;
 		mclk = <24000000>;
 		mclk_source = <0>;
+		lens-focus = <&vcm_mipi1>;
 
 		port {
 			mipi1_ep: endpoint {
@@ -86,6 +87,11 @@
 				remote-endpoint = <&mipi1_sensor_ep>;
 			};
 		};
+	};
+
+	vcm_mipi1: vcm@c {
+		compatible = "dongwoon,dw9714";
+		reg = <0x0c>;
 	};
 };
 
