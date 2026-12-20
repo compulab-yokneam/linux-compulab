@@ -67,6 +67,7 @@
 	sensor_mipi2: sensor@10 {
 		compatible = "sony,imx258";
 		reg = <0x10>;
+		rotation = <180>;
 		clocks = <&evcamiql_clk 1>;
 		clock-names = "csi_mclk";
 		assigned-clocks = <&evcamiql_clk 1>;
