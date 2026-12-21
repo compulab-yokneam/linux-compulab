@@ -3986,17 +3986,6 @@ static int __file_map_prot_check(const struct cred *cred,
 			return rc;
 	}
 
-	return 0;
-}
-
-static int __file_map_prot_check(const struct file *file, unsigned long prot,
-				 bool shared, bool mounter_check,
-				 bool bf_user_file)
-{
-	struct inode *inode = NULL;
-	bool prot_exec = prot & PROT_EXEC;
-	bool prot_write = prot & PROT_WRITE;
-
 	if (file) {
 		/* "read" always possible, "write" only if shared */
 		u32 av = FILE__READ;
