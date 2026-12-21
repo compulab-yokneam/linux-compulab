@@ -54,11 +54,12 @@
 	status = "okay";
 };
 
+/* Keep the sensor stream within CSI2's 266 MHz pixel-clock budget. */
 &evcamiql_clk {
 	status = "okay";
 
 	clkout@1 {
-		clock-frequency = <20000000>;
+		clock-frequency = <16666667>;
 	};
 };
 
@@ -73,14 +74,14 @@
 		clocks = <&evcamiql_clk 1>;
 		clock-names = "csi_mclk";
 		assigned-clocks = <&evcamiql_clk 1>;
-		assigned-clock-rates = <20000000>;
+		assigned-clock-rates = <16666667>;
 		csi_id = <1>;
 		AVDD-supply = <&evcamiql_cam2_vana>;
 		DVDD-supply = <&evcamiql_cam2_vdig>;
 		DOVDD-supply = <&evcamiql_cam2_vif>;
 		/* Adapter enable is owned by the parent regulator; this is reset. */
 		rst-gpios = <&sbc_gpio 12 GPIO_ACTIVE_LOW>;
-		mclk = <20000000>;
+		mclk = <16666667>;
 		mclk_source = <0>;
 		mipi_csi;
 		status = "okay";
@@ -89,6 +90,7 @@
 			mipi2_ep: endpoint {
 				clock-lanes = <0>;
 				data-lanes = <1 2 3 4>;
+				max-pixel-frequency = /bits/ 64 <266000000>;
 				remote-endpoint = <&mipi2_sensor_ep>;
 			};
 		};

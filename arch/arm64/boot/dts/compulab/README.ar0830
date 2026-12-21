@@ -20,8 +20,10 @@ mechanism. Select one sensor overlay per connector.
 
 CSI1 uses I2C5, Si5351 CLK0, csi_id 0 and ISP0. CSI2 uses I2C6, Si5351 CLK1,
 csi_id 1 and ISP1. Both sensors use onsemi,ar0830 at 7-bit address 0x36,
-a 20 MHz input clock, four CSI-2 data lanes and csis-hs-settle 23. CSI2-only
-operation also enables I2C5 because the shared Si5351 is controlled on that bus.
+four CSI-2 data lanes and csis-hs-settle 23. CSI1 uses a 20 MHz sensor input
+clock for 4K30. CSI2 uses 16.667 MHz for 4K25 to keep the sensor stream within
+its 266 MHz receiver pixel-clock budget. CSI2-only operation also enables
+I2C5 because the shared Si5351 is controlled on that bus.
 Shared clock/pinctrl nodes remain in the base tree to preserve phandles when
 both overlays are applied.
 
@@ -38,5 +40,26 @@ userspace. These overlays do not add that kernel module or its packaging.
 The existing compulab_v8_defconfig already enables the Si5351 clock driver.
 Both CSI receivers are routed through the ISP capture path, with ISI disabled.
 
-Hardware capture, reset/power timing and simultaneous 4K throughput still
-require validation on the target board.
+The AR0830 vvcam driver must derive frame rate and exposure line time from
+the actual sensor clock. With the CSI2 clock above, mode 0 reports 25 fps and
+a line time of 18083 ns, while CSI1 retains 30 fps and 15069 ns. The static
+20 MHz timing values must not be reused unchanged for the lower clock.
+
+On the tested board, the original 20 MHz CSI2 profile yielded no ISP1 input
+frames and approximately 2 fps at the V4L2 output. Lowering CSI1 to the same
+266 MHz receiver clock reproduced that failure there. A 16.667 MHz CSI2 sensor
+clock restored capture; simultaneous tests delivered all 150 frames per
+camera at 30 fps on ISP0 and 25 fps on ISP1, without reported frame loss.
+
+Frame counters alone do not establish correct dual-camera image capture.
+Subsequent image checks found duplicated/overlapping content with two native
+3840x2160 inputs, including before composition. Dual ISP operation requires
+inputs no wider than 2048 pixels; reducing only the V4L2 output size does not
+reduce the sensor input. See NXP's clarification for both ISP and ISI:
+https://community.nxp.com/t5/i-MX-Processors/i-MX8MP-MIPI-CSI2-Interface-Limitations/td-p/2079907
+
+The matching vvcam and isp-imx changes provide a 1920x1080 center-crop mode
+for dual AR0830 capture. On the tested board, both preview layouts were clean
+at 30 fps on CSI1 and 25 fps on CSI2, with no reported frame loss. The crop
+reduces the field of view. Single-camera 4K mode remains available; selecting
+the dual sensor mode is handled by the ISP userspace, not these overlays.
