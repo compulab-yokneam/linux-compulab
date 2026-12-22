@@ -813,8 +813,14 @@ static int imx258_set_ctrl(struct v4l2_ctrl *ctrl)
 	 * Applying V4L2 control value only happens
 	 * when power is up for streaming
 	 */
-	if (pm_runtime_get_if_in_use(&client->dev) == 0)
+	if (!pm_runtime_enabled(&client->dev))
 		return 0;
+
+	ret = pm_runtime_get_if_in_use(&client->dev);
+	if (ret <= 0)
+		return ret;
+
+	ret = 0;
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
@@ -1262,7 +1268,7 @@ static int imx258_identify_module(struct imx258 *imx258)
 			IMX258_CHIP_ID, val);
 		return -EIO;
 	}
-	dev_err(&client->dev, "val cci read =%llx\n", val);
+	dev_dbg(&client->dev, "chip id %llx\n", val);
 
 	return 0;
 }
@@ -1299,6 +1305,7 @@ static int imx258_init_controls(struct imx258 *imx258)
 	s64 vblank_def;
 	s64 vblank_min;
 	s64 pixel_rate;
+	u32 link_freq_index = imx258->cur_mode->link_freq_index;
 	int ret;
 
 	ctrl_hdlr = &imx258->ctrl_handler;
@@ -1312,7 +1319,7 @@ static int imx258_init_controls(struct imx258 *imx258)
 				&imx258_ctrl_ops,
 				V4L2_CID_LINK_FREQ,
 				ARRAY_SIZE(link_freq_menu_items_19_2) - 1,
-				0,
+				link_freq_index,
 				imx258->link_freq_menu_items);
 
 	if (imx258->link_freq)
@@ -1328,9 +1335,9 @@ static int imx258_init_controls(struct imx258 *imx258)
 	if (imx258->vflip)
 		imx258->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 
-	link_freq_cfgs = &imx258->link_freq_configs[0];
-	link_cfg = link_freq_cfgs[imx258->lane_mode_idx].link_cfg;
-	pixel_rate = link_freq_to_pixel_rate(imx258->link_freq_menu_items[0],
+	link_freq_cfgs = &imx258->link_freq_configs[link_freq_index];
+	link_cfg = &link_freq_cfgs->link_cfg[imx258->lane_mode_idx];
+	pixel_rate = link_freq_to_pixel_rate(imx258->link_freq_menu_items[link_freq_index],
 					     link_cfg);
 
 	/* By default, PIXEL_RATE is read only */
@@ -1524,7 +1531,7 @@ static int imx258_probe(struct i2c_client *client)
 		val = clk_get_rate(imx258->clk);
 	}
 
-	dev_err(&client->dev, "input clock frequency val =  %u\n", val);
+	dev_dbg(&client->dev, "input clock frequency %u\n", val);
 
 	switch (val) {
 	case 19200000:
@@ -1552,9 +1559,8 @@ static int imx258_probe(struct i2c_client *client)
 		dev_err(&client->dev, "Parsing endpoint node failed\n");
 		return ret;
 	}
-	dev_err(&client->dev, "ep.nr_of_link_frequencies =  %u\n", ep.nr_of_link_frequencies);
-
-	ep.bus.mipi_csi2.num_data_lanes = 4;
+	dev_dbg(&client->dev, "number of link frequencies %u\n",
+		ep.nr_of_link_frequencies);
 
 	/* Get number of data lanes */
 	switch (ep.bus.mipi_csi2.num_data_lanes) {
@@ -1587,8 +1593,6 @@ static int imx258_probe(struct i2c_client *client)
 
 	/* Check module identity */
 	ret = imx258_identify_module(imx258);
-
-	ret = 0;
 	if (ret)
 		goto error_identify;
 
@@ -1620,7 +1624,7 @@ static int imx258_probe(struct i2c_client *client)
 	pm_runtime_idle(&client->dev);
 	v4l2_fwnode_endpoint_free(&ep);
 
-	imx258->debugfs_dir = debugfs_create_dir("imx258", NULL);
+	imx258->debugfs_dir = debugfs_create_dir(dev_name(&client->dev), NULL);
 	if (!imx258->debugfs_dir) {
 		dev_err(&client->dev, "Failed to create debugfs directory\n");
 	};
