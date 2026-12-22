@@ -7,4 +7,7 @@
 #include <dt-bindings/phy/phy-imx8-pcie.h>
 #include "../freescale/imx8mp.dtsi"
 #include "../freescale/imx8mp-nxp-display.dtsi"
+/* Libcamera trees retain the upstream media graph from imx8mp.dtsi. */
+#ifndef COMPULAB_LIBCAMERA
 #include "../freescale/imx8mp-nxp-capture.dtsi"
+#endif

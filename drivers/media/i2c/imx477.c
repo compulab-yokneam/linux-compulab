@@ -1934,11 +1934,15 @@ static int imx477_set_ctrl(struct v4l2_ctrl *ctrl)
 		imx477_adjust_exposure_range(sensor);
 
 	/*
-	 * Applying V4L2 control value only happens
-	 * when power is up for streaming
+	 * Probe creates the controls before enabling runtime PM. Cache those
+	 * values until start_streaming() applies them with the device powered.
 	 */
-	if (pm_runtime_get_if_in_use(&client->dev) == 0)
+	if (!pm_runtime_enabled(&client->dev))
 		return 0;
+
+	ret = pm_runtime_get_if_in_use(&client->dev);
+	if (ret <= 0)
+		return ret;
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:

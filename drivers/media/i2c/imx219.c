@@ -467,13 +467,16 @@ static int imx219_set_ctrl(struct v4l2_ctrl *ctrl)
 					 exposure_def);
 	}
 
-	/*
-	 * Applying V4L2 control value only happens
-	 * when power is up for streaming
-	 */
-	if (pm_runtime_get_if_in_use(&client->dev) == 0)
+	/* Cache controls until runtime PM is enabled and the device is powered. */
+	if (!pm_runtime_enabled(&client->dev))
 		return 0;
 
+	ret = pm_runtime_get_if_in_use(&client->dev);
+	if (ret <= 0)
+		return ret;
+
+	/* CCI helpers need a zero error accumulator after the positive PM get. */
+	ret = 0;
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
 		cci_write(imx219->regmap, IMX219_REG_ANALOG_GAIN,

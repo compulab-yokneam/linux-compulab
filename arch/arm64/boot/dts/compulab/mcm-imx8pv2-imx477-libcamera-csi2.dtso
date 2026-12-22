@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#include "overlay.h"
+
+&{/} {
+	model = "CompuLab MCM-iMX8Pv2 with CSI2 IMX477 (libcamera)";
+
+	/* Sensor-module regulators are fed by the adapter's fixed 3.3 V rail. */
+
+	imx477_cam2_vana: regulator-imx477-cam2-vana {
+		compatible = "regulator-fixed";
+		regulator-name = "imx477-cam2-analog";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&sbc_3v3>;
+	};
+
+	imx477_cam2_vdig: regulator-imx477-cam2-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "imx477-cam2-core";
+		regulator-min-microvolt = <1050000>;
+		regulator-max-microvolt = <1050000>;
+		vin-supply = <&sbc_3v3>;
+	};
+
+	imx477_cam2_vddl: regulator-imx477-cam2-vddl {
+		compatible = "regulator-fixed";
+		regulator-name = "imx477-cam2-io";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&sbc_3v3>;
+	};
+};
+
+&i2c6 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	imx477_csi2: imx477_csi2@1a {
+		compatible = "sony,imx477";
+		reg = <0x1a>;
+		clocks = <&clk IMX8MP_CLK_IPP_DO_CLKO2>;
+		clock-names = "xclk";
+		assigned-clocks = <&clk IMX8MP_CLK_IPP_DO_CLKO2>;
+		assigned-clock-parents = <&clk IMX8MP_CLK_24M>;
+		assigned-clock-rates = <24000000>;
+		/* This BSP's IMX477 driver uses legacy rst-gpios and csi_id. */
+		/* EB-EVCAMRPI routes CSI2_PWR_DWN (GPIO11), not CSI2_RST. */
+		rst-gpios = <&sbc_gpio 11 GPIO_ACTIVE_LOW>;
+		pwn-gpios = <&sbc_gpio 12 GPIO_ACTIVE_HIGH>;
+		csi_id = <1>;
+		VANA-supply = <&imx477_cam2_vana>;
+		VDIG-supply = <&imx477_cam2_vdig>;
+		VDDL-supply = <&imx477_cam2_vddl>;
+		rotation = <0>;
+		orientation = <0>;
+
+		port {
+			imx477_csi2_out: endpoint {
+				remote-endpoint = <&imx477_csi2_in>;
+				clock-lanes = <0>;
+				data-lanes = <1 2>;
+				clock-noncontinuous;
+				link-frequencies = /bits/ 64 <456000000>;
+			};
+		};
+	};
+};
+
+&mipi_csi_1 {
+	status = "okay";
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		port@0 {
+			reg = <0>;
+			imx477_csi2_in: endpoint {
+				remote-endpoint = <&imx477_csi2_out>;
+				data-lanes = <1 2>;
+			};
+		};
+		port@1 {
+			reg = <1>;
+			endpoint {
+				remote-endpoint = <&imx477_isp1_in>;
+			};
+		};
+	};
+};
+
+&isp_1 {
+	assigned-clocks = <&clk IMX8MP_CLK_MEDIA_ISP>;
+	assigned-clock-parents = <&clk IMX8MP_SYS_PLL1_800M>;
+	assigned-clock-rates = <400000000>;
+	status = "okay";
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		/* i.MX8MP feeds the ISP from the external CSI receiver. */
+		port@1 {
+			reg = <1>;
+			imx477_isp1_in: endpoint {
+				bus-type = <5>; /* Parallel pixel link from CSIS. */
+				bus-width = <12>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				pclk-sample = <1>;
+				remote-endpoint = <&mipi_csi_1_out>;
+			};
+		};
+	};
+};
+
+/* Enable the upstream DW100 memory-to-memory scaler for libcamera. */
+&dewarp {
+	status = "okay";
+};

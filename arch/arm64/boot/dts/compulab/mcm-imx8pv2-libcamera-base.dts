@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#define COMPULAB_LIBCAMERA
+#include "mcm-imx8pv2-base.dts"
+
+/ {
+	model = "CompuLab MCM-iMX8Pv2 (libcamera)";
+
+	chosen {
+		compulab,libcamera;
+	};
+};
+
+/* Sensor overlays connect CSI1/CSI2 to ISP0/ISP1 instead of the ISI paths. */
+&isi_in_0 {
+	/delete-property/ remote-endpoint;
+};
+
+&isi_in_1 {
+	/delete-property/ remote-endpoint;
+};
+
+/* Own the shared clock pin at board level, independent of sensor lifetime. */
+&iomuxc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_csi_mclk>;
+
+	pinctrl_csi_mclk: csi-mclk-grp {
+		fsl,pins = <MX8MP_IOMUXC_GPIO1_IO15__CCM_CLKO2 0x50>;
+	};
+};
