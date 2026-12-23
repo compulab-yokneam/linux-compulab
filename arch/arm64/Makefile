@@ -190,7 +190,13 @@ all:	$(notdir $(KBUILD_IMAGE))
 
 image.fit: dtbs
 
-fitImage: $(FIT_KERNEL_IMAGE) $(FIT_DEVICETREE)
+# Build selected trees in one sub-make: combined DTBs share base/overlay inputs.
+PHONY += fitImage-dtbs
+fitImage-dtbs: dtbs_prepare
+	$(if $(strip $(FIT_DEVICETREE)),,$(error FIT_DEVICETREE must include a base DTB))
+	$(Q)$(MAKE) $(build)=$(boot)/dts $(addprefix $(boot)/dts/,$(FIT_DEVICETREE))
+
+fitImage: $(FIT_KERNEL_IMAGE) fitImage-dtbs
 
 vmlinuz.efi image.fit: Image
 $(BOOT_TARGETS): vmlinux

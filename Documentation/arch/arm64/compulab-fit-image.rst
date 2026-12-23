@@ -43,6 +43,37 @@ set the options there; the architecture Makefile has no board-specific values.
 Use the same ``O=`` directory for configuration and build commands when
 building outside the source tree.
 
+i.MX8MP family
+--------------
+
+For CompuLab i.MX8MP boards, merge ``fitimage-imx8mp.config`` instead::
+
+    make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- compulab_v8_defconfig
+    make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- fitimage-imx8mp.config
+    make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j8 fitImage
+
+This fragment includes the i.MX8MP family DTBs and overlays listed in the
+CompuLab UCM, IOT, SOM and MCM device-tree Makefiles, plus the common low-memory
+overlay. It excludes i.MX93/i.MX95 trees. The default configuration is
+``conf-ucm-imx8m-plus.dtb``. Kernel load and entry addresses are
+``0x40480000``, the DTB load address is ``0x43000000``, and the overlay load
+address is ``0x43800000``. Selected device trees are built together in one
+sub-make so parallel builds can safely share base DTBs and overlays.
+
+Select a smaller payload for MCM-iMX8Pv2, for example::
+
+    make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j8 fitImage \
+        FIT_DEVICETREE="compulab/mcm-imx8pv2-base.dtb compulab/sbc-mcm8pv2-hdmi.dtbo"
+
+The first selected base DTB becomes the default unless
+``FIT_CONF_DEFAULT_DTB`` is supplied. To include the configured FIT in the
+normal Debian kernel package::
+
+    make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j8 bindeb-pkg
+
+This installs ``/boot/fitImage-<kernel-release>`` alongside the normal kernel
+payload. The same FIT make-variable overrides apply to ``bindeb-pkg``.
+
 Make variables
 --------------
 
