@@ -13,6 +13,7 @@
 #include <linux/of_graph.h>
 #include <linux/device.h>
 #include <linux/i2c.h>
+#include <linux/iopoll.h>
 #include <linux/init.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
@@ -591,8 +592,8 @@ static const struct imx477_reg mode_common_regs[] = {
 };
 /* 12-bit mode index */
 #define MODE_3840x2160	0
-#define MODE_4048x3040	1 
-#define MODE_2028x1080	2
+#define MODE_1920x1080	1
+#define MODE_4048x3040	2
 #define MODE_DEFAULT	MODE_3840x2160
 
 /* 12 mpix 10fps */
@@ -815,16 +816,16 @@ static const struct imx477_reg mode_3840x2160_regs[] = {
 	{0x3f57, 0xae},
 };
 
-/* 1080p cropped mode */
-static const struct imx477_reg mode_2028x1080_regs[] = {
+/* 1920x1080: 2x2 binning of a 3840x2160 window. */
+static const struct imx477_reg mode_1920x1080_regs[] = {
 	{0x0342, 0x31},
 	{0x0343, 0xc4},
 	{0x0344, 0x00},
-	{0x0345, 0x00},
+	{0x0345, 0x70},
 	{0x0346, 0x01},
 	{0x0347, 0xb8},
 	{0x0348, 0x0f},
-	{0x0349, 0xd7},
+	{0x0349, 0x6f},
 	{0x034a, 0x0a},
 	{0x034b, 0x27},
 	{0x0220, 0x00},
@@ -867,11 +868,11 @@ static const struct imx477_reg mode_2028x1080_regs[] = {
 	{0x040a, 0x00},
 	{0x040b, 0x00},
 	{0x040c, 0x0f},
-	{0x040d, 0xd8},
+	{0x040d, 0x00},
 	{0x040e, 0x04},
 	{0x040f, 0x38},
 	{0x034c, 0x07},
-	{0x034d, 0xec},
+	{0x034d, 0x80},
 	{0x034e, 0x04},
 	{0x034f, 0x38},
 	{0x0301, 0x05},
@@ -1046,13 +1047,37 @@ static const struct imx477_reg mode_1332x990_regs[] = {
 /* Mode configs */
 static const struct imx477_mode supported_modes_12bit[] = {
 	{
-		/* 12MPix 15 fps mode */
+		/* 4K RAW12, 15 fps on the two-lane link. */
 		.width = 3840,
 		.height = 2160,
 		.line_length_pix = 0x5dc0,
 		.crop = {
-			.left = 0,
-			.top = 0,
+			.left = IMX477_PIXEL_ARRAY_LEFT,
+			.top = IMX477_PIXEL_ARRAY_TOP,
+			.width = 3840,
+			.height = 2160,
+		},
+		.timeperframe_min = {
+			.numerator = 100,
+			.denominator = 1500
+		},
+		.timeperframe_default = {
+			.numerator = 100,
+			.denominator = 1500
+		},
+		.reg_list = {
+			.num_of_regs = ARRAY_SIZE(mode_3840x2160_regs),
+			.regs = mode_3840x2160_regs,
+		},
+	},
+	{
+		/* Full HD 30 fps, 2x2 binned crop. */
+		.width = 1920,
+		.height = 1080,
+		.line_length_pix = 0x31c4,
+		.crop = {
+			.left = IMX477_PIXEL_ARRAY_LEFT + 112,
+			.top = IMX477_PIXEL_ARRAY_TOP + 440,
 			.width = 3840,
 			.height = 2160,
 		},
@@ -1062,11 +1087,11 @@ static const struct imx477_mode supported_modes_12bit[] = {
 		},
 		.timeperframe_default = {
 			.numerator = 100,
-			.denominator = 1500
+			.denominator = 3000
 		},
 		.reg_list = {
-			.num_of_regs = ARRAY_SIZE(mode_3840x2160_regs),
-			.regs = mode_3840x2160_regs,
+			.num_of_regs = ARRAY_SIZE(mode_1920x1080_regs),
+			.regs = mode_1920x1080_regs,
 		},
 	},
 	{
@@ -1093,30 +1118,7 @@ static const struct imx477_mode supported_modes_12bit[] = {
 			.regs = mode_4048x3040_regs,
 		},
 	},
-	{
-		/* 1080p 50fps cropped mode */
-		.width = 2028,
-		.height = 1080,
-		.line_length_pix = 0x31c4,
-		.crop = {
-			.left = IMX477_PIXEL_ARRAY_LEFT,
-			.top = IMX477_PIXEL_ARRAY_TOP + 440,
-			.width = 2028,
-			.height = 1080,
-		},
-		.timeperframe_min = {
-			.numerator = 100,
-			.denominator = 5000
-		},
-		.timeperframe_default = {
-			.numerator = 100,
-			.denominator = 3000
-		},
-		.reg_list = {
-			.num_of_regs = ARRAY_SIZE(mode_2028x1080_regs),
-			.regs = mode_2028x1080_regs,
-		},
-	}
+
 };
 
 static const struct imx477_mode supported_modes_10bit[] = {
@@ -1214,9 +1216,8 @@ static inline void get_mode_table(unsigned int code,
 	case MEDIA_BUS_FMT_SGBRG12_1X12:
 	case MEDIA_BUS_FMT_SBGGR12_1X12:
 		*mode_list = supported_modes_12bit;
-		/* Appears like libcamera always select the hight resolution
-			So, linit the array size to choose specific resolution */
-		*num_modes = MODE_DEFAULT + 1 ; //ARRAY_SIZE(supported_modes_12bit);
+		/* Advertise the two supported 16:9 modes on this CSI link. */
+		*num_modes = MODE_1920x1080 + 1;
 		break;
 	/* 10-bit */
 	case MEDIA_BUS_FMT_SRGGB10_1X10:
@@ -1297,7 +1298,7 @@ static int imx477_read_reg(struct imx477 *sensor, u16 reg, u32 len, u32 *val)
 	
 	ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
 	if (ret != ARRAY_SIZE(msgs))
-		return -EIO;
+		return ret < 0 ? ret : -EIO;
 	
 	*val = get_unaligned_be32(data_buf);
 
@@ -1541,7 +1542,8 @@ unsigned int imx477_get_frame_length(const struct imx477_mode *mode,
 	if (WARN_ON(frame_length > IMX477_FRAME_LENGTH_MAX))
 		frame_length = IMX477_FRAME_LENGTH_MAX;
 
-	return max_t(unsigned int, frame_length, mode->height);
+	return max_t(unsigned int, frame_length,
+		     mode->height + IMX477_VBLANK_MIN);
 }
 
 
@@ -1607,6 +1609,10 @@ static int imx477_set_fmt(struct v4l2_subdev *sd,
 		return -EINVAL;
 	}
 	mutex_lock(&sensor->mutex);
+	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE && sensor->stream_status) {
+		mutex_unlock(&sensor->mutex);
+		return -EBUSY;
+	}
 
 	/* Bayer order varies with flips */
 	fmt->format.code = imx477_get_format_code(sensor, fmt->format.code);
@@ -1625,13 +1631,14 @@ static int imx477_set_fmt(struct v4l2_subdev *sd,
 	imx477_update_pad_format(sensor, pmode, fmt);
 
 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
-			v4l2_subdev_get_fmt(sd, state, fmt);
-			*framefmt = fmt->format;
+		framefmt = v4l2_subdev_state_get_format(state, fmt->pad);
+		*framefmt = fmt->format;
 
 	} else if (sensor->pmode != pmode ||
 				sensor->format.code != fmt->format.code) {
 		sensor->format = fmt->format;
 		sensor->pmode = pmode;
+		sensor->common_regs_written = false;
 		imx477_set_framing_limits(sensor);
 	}
 
@@ -1654,7 +1661,7 @@ static int imx477_get_fmt(struct v4l2_subdev *sd,
 	
 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
 
-		v4l2_subdev_get_fmt(sd, state, fmt);
+		fmt->format = *v4l2_subdev_state_get_format(state, fmt->pad);
 		/* update the code which could change due to vflip or hflip: */
 		fmt->format.code = imx477_get_format_code(sensor, fmt->format.code);
 
@@ -1718,7 +1725,6 @@ static int imx477_get_selection(struct v4l2_subdev *sd,
 
 	switch (sel->target) {
 	case V4L2_SEL_TGT_CROP:
-	case V4L2_SEL_TGT_CROP_DEFAULT:
 		mutex_lock(&sensor->mutex);
 		sel->r = sensor->pmode->crop;
 		mutex_unlock(&sensor->mutex);
@@ -1731,6 +1737,7 @@ static int imx477_get_selection(struct v4l2_subdev *sd,
 		sel->r.height = IMX477_NATIVE_HEIGHT;
 		return 0;
 
+	case V4L2_SEL_TGT_CROP_DEFAULT:
 	case V4L2_SEL_TGT_CROP_BOUNDS:
 		sel->r.left =	IMX477_PIXEL_ARRAY_LEFT;
 		sel->r.top =	IMX477_PIXEL_ARRAY_TOP;
@@ -1847,12 +1854,15 @@ static int imx477_identify_module(struct imx477 *sensor)
 	int ret;
 	u32 val;
 
-	ret = imx477_read_reg(sensor, IMX477_REG_CHIP_ID,
-			      IMX477_REG_VALUE_16BIT, &val);
+	/* Some modules NACK I2C for about 200 ms after releasing XCLR. */
+	read_poll_timeout(imx477_read_reg, ret,
+			  ret != -ENXIO && ret != -EREMOTEIO,
+			  10000, 500000, false, sensor, IMX477_REG_CHIP_ID,
+			  IMX477_REG_VALUE_16BIT, &val);
 
 	if (ret) {
-		dev_err(&client->dev, "failed to read chip id %x\n",
-			IMX477_CHIP_ID);
+		dev_err(&client->dev, "failed to read chip id %x: %d\n",
+			IMX477_CHIP_ID, ret);
 		return ret;
 	}
 
@@ -2008,6 +2018,13 @@ static int imx477_set_ctrl(struct v4l2_ctrl *ctrl)
 
 static int imx477_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
+	struct imx477 *sensor = container_of(sd, struct imx477, subdev);
+
+	mutex_lock(&sensor->mutex);
+	*v4l2_subdev_state_get_format(fh->state, IMX477_IMAGE_PAD_SOURCE) =
+		sensor->format;
+	mutex_unlock(&sensor->mutex);
+
 	return 0;
 }
 
