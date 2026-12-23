@@ -1,0 +1,59 @@
+AR0830 with the standard i.MX8MP libcamera media graph
+===================================================
+
+Base: mcm-imx8pv2-libcamera-base.dtb
+Overlays (one sensor overlay per connector):
+  mcm-imx8pv2-ar0830-libcamera-csi1.dtbo
+  mcm-imx8pv2-ar0830-libcamera-csi2.dtbo
+
+Both may be applied together, or combined with a libcamera overlay for a
+supported sensor on the other connector. Do not combine with a VVCAM sensor
+overlay on the same connector or use the NXP capture base tree.
+
+The EB-EVCAMIQL adapter uses the same supplies and power/reset GPIOs as the
+existing AR0830 overlays. The module's digital adapter rail is 1.5 V, unlike
+the IMX258 adapter setting. Verify adapter voltage switches before power-up.
+CSI1 uses Si5351 CLK0 at 20 MHz; CSI2 uses CLK1 at 16.666667 MHz. The latter
+and the reduced OP PLL keep the RAW10 receiver rates at 240 / 200 Mpixel/s,
+below the default 250 MHz CSIS wrap clock. The clock generator remains on
+the CSI1 I2C bus in CSI2-only setups. Different sensor clocks do not imply synchronized frame capture.
+
+CONFIG_VIDEO_AR0830_LIBCAMERA=m builds ar0830_libcamera.ko, whose I2C driver
+name is ar0830-libcamera and OF identity is onnn,ar0830-libcamera. It keeps
+the media entity model ar0830 for libcamera's helper and tuning lookup.
+The original ar0830.ko and onsemi,ar0830 identity are unchanged.
+
+Only linear four-lane RAW10 GRBG with a 1920x1080 centre crop is advertised:
+  X=968, Y=548, without binning.
+Use the 1080p sensor mode for simultaneous capture: the i.MX8MP dual ISP
+input is limited to 2048 pixels. Scaling a 4K sensor image later in the ISP
+does not fix the overlapping-frame problem described in README.ar0830.
+4K is not advertised by this libcamera driver: capture stalls in the current
+two-ISP graph. Advertising only the working 1080p mode also prevents an
+uncapped GStreamer source from automatically selecting an unusable 4K mode.
+
+The driver retains the VVCAM sequencer but overrides the OP PLL multiplier
+from 150 to 120: the RAW10 burst rate must fit the 250 MHz CSIS wrap clock.
+The resulting CSI link frequencies are 300 MHz / 250 MHz (240 / 200 Mpixel/s).
+The independent VT pixel-array clock remains xclk * 30 (600 / 500 MHz).
+LINE_LENGTH_PCK is 9024 and minimum FRAME_LENGTH_LINES is 2216. Do not
+substitute the CSI pixel transport rate for the VT rate in libcamera exposure timing.
+Nominal maxima are about 30 / 25 fps for 1080p.
+VBLANK can extend frames.
+Exposure is in lines and reserves 320 lines of frame overhead. Analogue gain
+uses coarse 3 dB steps capped at 27 dB to avoid the high-gain digital zones;
+a separate DIGITAL_GAIN control supplies the three fine 0.375 dB bits.
+
+The common initialization table is copied, in order and with its delays, from
+vvcam/v4l2/sensor/ar0830/ar0830_regs_4k.h in kernel-module-isp-vvcam. Preserve
+its copyright/license notice. Control and native-array references:
+https://gitlab.com/ideasonboard/nxp/linux/-/blob/b5496b2e8281827385233c4917ef4188751ebba6/drivers/media/i2c/ar0830.c
+https://www.onsemi.com/download/public-data-sheet/pdf/ar0830-pd-d.pdf
+
+The matching Yocto libcamera append supplies an ar0830 gain helper and an
+uncalibrated rkisp1 baseline. Black levels and control application delays
+remain unmeasured. The explicitly uncalibrated AR0830 profile reports its
+accepted fallback values at INFO; it does not supply measured calibration.
+Colour/lens calibration, HDR, RGB-IR, monochrome and autofocus are outside
+this initial linear RGB implementation. Sensor control delays and black
+levels still require measurement.

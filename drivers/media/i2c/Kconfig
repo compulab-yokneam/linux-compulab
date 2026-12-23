@@ -51,6 +51,17 @@ config VIDEO_ALVIUM_CSI2
 	  To compile this driver as a module, choose M here: the
 	  module will be called alvium-csi2.
 
+config VIDEO_AR0830_LIBCAMERA
+	tristate "onsemi AR0830 linear RAW10 libcamera support"
+	depends on I2C && VIDEO_DEV
+	select V4L2_CCI_I2C
+	select V4L2_FWNODE
+	help
+	  Standard V4L2 controls for four-lane AR0830 modules clocked at
+	  20 MHz or 16.666667 MHz. Supports a 1080p centre crop.
+	  The ar0830_libcamera module binds onnn,ar0830-libcamera only,
+	  allowing the NXP VVCAM ar0830 driver to remain installed.
+
 config VIDEO_AR0521
 	tristate "ON Semiconductor AR0521 sensor support"
 	help
