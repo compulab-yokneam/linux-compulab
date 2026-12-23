@@ -43,7 +43,7 @@
 	status = "okay";
 
 	imx219_csi2: imx219_csi2@10 {
-		compatible = "sony,imx219";
+		compatible = "sony,imx219-libcamera";
 		reg = <0x10>;
 		clocks = <&clk IMX8MP_CLK_IPP_DO_CLKO2>;
 		clock-names = "xclk";

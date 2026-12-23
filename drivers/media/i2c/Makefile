@@ -50,8 +50,18 @@ obj-$(CONFIG_VIDEO_HI847) += hi847.o
 obj-$(CONFIG_VIDEO_I2C) += video-i2c.o
 obj-$(CONFIG_VIDEO_IMX208) += imx208.o
 obj-$(CONFIG_VIDEO_IMX214) += imx214.o
+ifeq ($(CONFIG_VIDEO_IMX219_LIBCAMERA),y)
+obj-$(CONFIG_VIDEO_IMX219) += imx219_libcamera.o
+imx219_libcamera-y := imx219.o
+else
 obj-$(CONFIG_VIDEO_IMX219) += imx219.o
+endif
+ifeq ($(CONFIG_VIDEO_IMX258_LIBCAMERA),y)
+obj-$(CONFIG_VIDEO_IMX258) += imx258_libcamera.o
+imx258_libcamera-y := imx258.o
+else
 obj-$(CONFIG_VIDEO_IMX258) += imx258.o
+endif
 obj-$(CONFIG_VIDEO_IMX274) += imx274.o
 obj-$(CONFIG_VIDEO_IMX283) += imx283.o
 obj-$(CONFIG_VIDEO_IMX290) += imx290.o

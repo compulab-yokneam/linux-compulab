@@ -21,7 +21,13 @@ allOf:
 
 properties:
   compatible:
-    const: sony,imx219
+    description: |
+      The -libcamera forms are local BSP extensions for selecting the
+      in-tree driver independently of NXP VVCAM; they describe the same
+      sensor hardware and require the corresponding LIBCAMERA kernel option.
+    enum:
+      - sony,imx219
+      - sony,imx219-libcamera
 
   reg:
     description: I2C device address

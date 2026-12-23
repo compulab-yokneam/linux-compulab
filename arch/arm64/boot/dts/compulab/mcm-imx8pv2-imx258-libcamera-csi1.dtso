@@ -53,7 +53,7 @@
 	status = "okay";
 
 	imx258_csi1: imx258_csi1@10 {
-		compatible = "sony,imx258";
+		compatible = "sony,imx258-pdaf-libcamera";
 		reg = <0x10>;
 		clocks = <&evcamiql_clk 0>;
 		assigned-clocks = <&evcamiql_clk 0>;

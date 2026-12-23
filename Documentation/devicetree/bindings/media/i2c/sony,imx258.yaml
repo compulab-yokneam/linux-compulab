@@ -22,9 +22,15 @@ $ref: /schemas/media/video-interface-devices.yaml#
 
 properties:
   compatible:
+    description: |
+      The -libcamera forms are local BSP extensions for selecting the
+      in-tree driver independently of NXP VVCAM; they describe the same
+      sensor hardware and require the corresponding LIBCAMERA kernel option.
     enum:
       - sony,imx258
       - sony,imx258-pdaf
+      - sony,imx258-libcamera
+      - sony,imx258-pdaf-libcamera
 
   clocks:
     description:

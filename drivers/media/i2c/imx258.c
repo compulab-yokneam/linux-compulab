@@ -17,6 +17,17 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
 
+/* BSP-specific identity keeps this driver separate from NXP VVCAM. */
+#if IS_ENABLED(CONFIG_VIDEO_IMX258_LIBCAMERA)
+#define IMX258_DRIVER_NAME "imx258-libcamera"
+#define IMX258_COMPATIBLE "sony,imx258-libcamera"
+#define IMX258_PDAF_COMPATIBLE "sony,imx258-pdaf-libcamera"
+#else
+#define IMX258_DRIVER_NAME "imx258"
+#define IMX258_COMPATIBLE "sony,imx258"
+#define IMX258_PDAF_COMPATIBLE "sony,imx258-pdaf"
+#endif
+
 #define IMX258_REG_MODE_SELECT		CCI_REG8(0x0100)
 #define IMX258_MODE_STANDBY		0x00
 #define IMX258_MODE_STREAMING		0x01
@@ -1585,6 +1596,8 @@ static int imx258_probe(struct i2c_client *client)
 
 	/* Initialize subdev */
 	v4l2_i2c_subdev_init(&imx258->sd, client, &imx258_subdev_ops);
+	/* Keep the sensor model stable for libcamera helpers and tuning. */
+	v4l2_i2c_subdev_set_name(&imx258->sd, client, "imx258", NULL);
 
 	/* Will be powered off via pm_runtime_idle */
 	ret = imx258_power_on(&client->dev);
@@ -1670,7 +1683,7 @@ static const struct dev_pm_ops imx258_pm_ops = {
 	SET_RUNTIME_PM_OPS(imx258_power_off, imx258_power_on, NULL)
 };
 
-#ifdef CONFIG_ACPI
+#if defined(CONFIG_ACPI) && !IS_ENABLED(CONFIG_VIDEO_IMX258_LIBCAMERA)
 static const struct acpi_device_id imx258_acpi_ids[] = {
 	{ "SONY258A" },
 	{ /* sentinel */ }
@@ -1680,17 +1693,19 @@ MODULE_DEVICE_TABLE(acpi, imx258_acpi_ids);
 #endif
 
 static const struct of_device_id imx258_dt_ids[] = {
-	{ .compatible = "sony,imx258", .data = &imx258_cfg },
-	{ .compatible = "sony,imx258-pdaf", .data = &imx258_pdaf_cfg },
+	{ .compatible = IMX258_COMPATIBLE, .data = &imx258_cfg },
+	{ .compatible = IMX258_PDAF_COMPATIBLE, .data = &imx258_pdaf_cfg },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, imx258_dt_ids);
 
 static struct i2c_driver imx258_i2c_driver = {
 	.driver = {
-		.name = "imx258",
+		.name = IMX258_DRIVER_NAME,
 		.pm = &imx258_pm_ops,
+#if !IS_ENABLED(CONFIG_VIDEO_IMX258_LIBCAMERA)
 		.acpi_match_table = ACPI_PTR(imx258_acpi_ids),
+#endif
 		.of_match_table	= imx258_dt_ids,
 	},
 	.probe = imx258_probe,

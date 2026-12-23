@@ -31,6 +31,15 @@
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-mediabus.h>
 
+/* BSP-specific identity keeps this driver separate from NXP VVCAM. */
+#if IS_ENABLED(CONFIG_VIDEO_IMX219_LIBCAMERA)
+#define IMX219_DRIVER_NAME "imx219-libcamera"
+#define IMX219_COMPATIBLE "sony,imx219-libcamera"
+#else
+#define IMX219_DRIVER_NAME "imx219"
+#define IMX219_COMPATIBLE "sony,imx219"
+#endif
+
 /* Chip ID */
 #define IMX219_REG_CHIP_ID		CCI_REG16(0x0000)
 #define IMX219_CHIP_ID			0x0219
@@ -1194,6 +1203,8 @@ static int imx219_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	v4l2_i2c_subdev_init(&imx219->sd, client, &imx219_subdev_ops);
+	/* Keep the sensor model stable for libcamera helpers and tuning. */
+	v4l2_i2c_subdev_set_name(&imx219->sd, client, "imx219", NULL);
 	imx219->sd.internal_ops = &imx219_internal_ops;
 
 	/* Check the hardware configuration in device tree */
@@ -1328,7 +1339,7 @@ static void imx219_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id imx219_dt_ids[] = {
-	{ .compatible = "sony,imx219" },
+	{ .compatible = IMX219_COMPATIBLE },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, imx219_dt_ids);
@@ -1339,7 +1350,7 @@ static const struct dev_pm_ops imx219_pm_ops = {
 
 static struct i2c_driver imx219_i2c_driver = {
 	.driver = {
-		.name = "imx219",
+		.name = IMX219_DRIVER_NAME,
 		.of_match_table	= imx219_dt_ids,
 		.pm = &imx219_pm_ops,
 	},

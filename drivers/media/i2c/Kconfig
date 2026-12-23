@@ -191,6 +191,18 @@ config VIDEO_IMX219
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx219.
 
+config VIDEO_IMX219_LIBCAMERA
+	bool "Use a separate IMX219 identity for libcamera"
+	depends on VIDEO_IMX219 != n
+	help
+	  Build the in-tree driver as imx219_libcamera with a distinct
+	  I2C driver name and the BSP-specific sony,imx219-libcamera
+	  compatible. This allows the NXP VVCAM imx219 module to remain
+	  installed and loaded alongside it. The media sensor model remains
+	  imx219 for libcamera's sensor helpers and tuning files.
+
+	  Leave disabled to retain the standard module name and bindings.
+
 config VIDEO_IMX258
 	tristate "Sony IMX258 sensor support"
 	select V4L2_CCI_I2C
@@ -200,6 +212,18 @@ config VIDEO_IMX258
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx258.
+
+config VIDEO_IMX258_LIBCAMERA
+	bool "Use a separate IMX258 identity for libcamera"
+	depends on VIDEO_IMX258 != n
+	help
+	  Build the in-tree driver as imx258_libcamera with a distinct
+	  I2C driver name and the BSP-specific sony,imx258-libcamera
+	  compatible. This allows the NXP VVCAM imx258 module to remain
+	  installed and loaded alongside it. The media sensor model remains
+	  imx258 for libcamera's sensor helpers and tuning files.
+
+	  Leave disabled to retain the standard module name and bindings.
 
 config VIDEO_IMX274
 	tristate "Sony IMX274 sensor support"
