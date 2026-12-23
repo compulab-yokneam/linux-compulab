@@ -14,9 +14,14 @@ description: |-
   The OV5647 is a raw image sensor with MIPI CSI-2 and CCP2 image data
   interfaces and CCI (I2C compatible) control bus.
 
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
 properties:
   compatible:
-    const: ovti,ov5647
+    enum:
+      - ovti,ov5647
+      - ovti,ov5647-libcamera
 
   reg:
     description: I2C device address.
@@ -30,6 +35,13 @@ properties:
     description: Reference to the GPIO connected to the pwdn pin. Active high.
     maxItems: 1
 
+  reset-gpios:
+    description: Reference to the GPIO connected to RESETB. Active low.
+    maxItems: 1
+
+  rotation: true
+  orientation: true
+
   port:
     $ref: /schemas/graph.yaml#/$defs/port-base
     additionalProperties: false
@@ -41,6 +53,12 @@ properties:
 
         properties:
           clock-noncontinuous: true
+          clock-lanes:
+            const: 0
+          data-lanes:
+            items:
+              - const: 1
+              - const: 2
 
 required:
   - compatible
@@ -48,7 +66,7 @@ required:
   - clocks
   - port
 
-additionalProperties: false
+unevaluatedProperties: false
 
 examples:
   - |

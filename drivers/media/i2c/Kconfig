@@ -615,6 +615,18 @@ config VIDEO_OV5647
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov5647.
 
+config VIDEO_OV5647_LIBCAMERA
+	bool "Use a separate OV5647 identity for i.MX8MP libcamera"
+	depends on VIDEO_OV5647 != n
+	help
+	  Build ov5647_libcamera with the BSP-specific ovti,ov5647-libcamera
+	  compatible, leaving the VVCAM ov5647 module available. Keep the
+	  media model ov5647 for libcamera helper and tuning lookup.
+	  Also accept a 24 MHz reference and limit modes to at most 1920
+	  pixels wide for the i.MX8MP two-ISP graph. The standard driver
+	  identity, 25 MHz clock and full-resolution mode remain available
+	  when this option is disabled.
+
 config VIDEO_OV5648
 	tristate "OmniVision OV5648 sensor support"
 	depends on PM

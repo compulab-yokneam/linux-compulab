@@ -36,6 +36,19 @@
  */
 #define PWDN_ACTIVE_DELAY_MS	20
 
+#if IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA)
+#define OV5647_DRIVER_NAME	"ov5647-libcamera"
+#define OV5647_COMPATIBLE	"ovti,ov5647-libcamera"
+/* The i.MX8MP two-ISP graph accepts at most 2048 pixels per input line. */
+#define OV5647_FIRST_MODE	1
+#define OV5647_DEFAULT_MODE_INDEX 1
+#else
+#define OV5647_DRIVER_NAME	"ov5647"
+#define OV5647_COMPATIBLE	"ovti,ov5647"
+#define OV5647_FIRST_MODE	0
+#define OV5647_DEFAULT_MODE_INDEX 3
+#endif
+
 #define MIPI_CTRL00_CLOCK_LANE_GATE		BIT(5)
 #define MIPI_CTRL00_LINE_SYNC_ENABLE		BIT(4)
 #define MIPI_CTRL00_BUS_IDLE			BIT(2)
@@ -102,6 +115,8 @@ struct ov5647 {
 	struct mutex			lock;
 	struct clk			*xclk;
 	struct gpio_desc		*pwdn;
+	struct gpio_desc		*reset;
+	u32				xclk_freq;
 	bool				clock_ncont;
 	struct v4l2_ctrl_handler	ctrls;
 	const struct ov5647_mode	*mode;
@@ -590,9 +605,17 @@ static const struct ov5647_mode ov5647_modes[] = {
 	},
 };
 
-/* Default sensor mode is 2x2 binned 640x480 SBGGR10_1X10. */
-#define OV5647_DEFAULT_MODE	(&ov5647_modes[3])
-#define OV5647_DEFAULT_FORMAT	(ov5647_modes[3].format)
+/* Use 1080p for libcamera, retaining the standard driver's VGA default. */
+#define OV5647_DEFAULT_MODE	(&ov5647_modes[OV5647_DEFAULT_MODE_INDEX])
+#define OV5647_DEFAULT_FORMAT	(OV5647_DEFAULT_MODE->format)
+
+static u64 ov5647_pixel_rate(const struct ov5647 *sensor,
+			     const struct ov5647_mode *mode)
+{
+	/* The register tables describe PLL ratios for a 25 MHz reference. */
+	return DIV_ROUND_CLOSEST_ULL(mode->pixel_rate * sensor->xclk_freq,
+				     25000000);
+}
 
 static int ov5647_write16(struct v4l2_subdev *sd, u16 reg, u16 val)
 {
@@ -601,10 +624,10 @@ static int ov5647_write16(struct v4l2_subdev *sd, u16 reg, u16 val)
 	int ret;
 
 	ret = i2c_master_send(client, data, 4);
-	if (ret < 0) {
+	if (ret != 4) {
 		dev_dbg(&client->dev, "%s: i2c write error, reg: %x\n",
 			__func__, reg);
-		return ret;
+		return ret < 0 ? ret : -EIO;
 	}
 
 	return 0;
@@ -617,10 +640,10 @@ static int ov5647_write(struct v4l2_subdev *sd, u16 reg, u8 val)
 	int ret;
 
 	ret = i2c_master_send(client, data, 3);
-	if (ret < 0) {
+	if (ret != 3) {
 		dev_dbg(&client->dev, "%s: i2c write error, reg: %x\n",
 				__func__, reg);
-		return ret;
+		return ret < 0 ? ret : -EIO;
 	}
 
 	return 0;
@@ -642,6 +665,15 @@ static int ov5647_read(struct v4l2_subdev *sd, u16 reg, u8 *val)
 	msg[1].flags = client->flags | I2C_M_RD;
 	msg[1].buf = buf;
 	msg[1].len = 1;
+
+	/* Match the SCCB STOP-separated reads used by VVCAM. */
+	if (IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA)) {
+		ret = i2c_master_send(client, buf, sizeof(buf));
+		if (ret != sizeof(buf))
+			return ret < 0 ? ret : -EIO;
+		ret = i2c_master_recv(client, val, 1);
+		return ret == 1 ? 0 : ret < 0 ? ret : -EIO;
+	}
 
 	ret = i2c_transfer(client->adapter, msg, 2);
 	if (ret != 2) {
@@ -770,6 +802,27 @@ static int ov5647_stream_off(struct v4l2_subdev *sd)
 	return ov5647_write(sd, OV5640_REG_PAD_OUT, 0x01);
 }
 
+static int ov5647_wait_ready(struct v4l2_subdev *sd)
+{
+	u8 high = 0, low = 0;
+	int ret = -ENODEV, attempt;
+
+	for (attempt = 0; attempt < 5; attempt++) {
+		ret = ov5647_read(sd, OV5647_REG_CHIPID_H, &high);
+		if (!ret)
+			ret = ov5647_read(sd, OV5647_REG_CHIPID_L, &low);
+		if (!ret && high == 0x56 && low == 0x47)
+			return 0;
+		if (!ret)
+			ret = -ENODEV;
+		if (attempt < 4)
+			msleep(100);
+	}
+	dev_err(sd->dev, "sensor not ready: ID %02x%02x, error %d\n",
+		high, low, ret);
+	return ret;
+}
+
 static int ov5647_power_on(struct device *dev)
 {
 	struct ov5647 *sensor = dev_get_drvdata(dev);
@@ -788,10 +841,25 @@ static int ov5647_power_on(struct device *dev)
 		goto error_pwdn;
 	}
 
-	ret = ov5647_write_array(&sensor->sd, sensor_oe_enable_regs,
-				 ARRAY_SIZE(sensor_oe_enable_regs));
+	/* Match the working VVCAM reset pulse with the clock running. */
+	if (sensor->reset) {
+		gpiod_set_value_cansleep(sensor->reset, 1);
+		msleep(PWDN_ACTIVE_DELAY_MS);
+		gpiod_set_value_cansleep(sensor->reset, 0);
+		msleep(PWDN_ACTIVE_DELAY_MS);
+	}
+
+	/* MIPI modules do not need the legacy parallel output-enable writes. */
+	if (IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA))
+		ret = ov5647_wait_ready(&sensor->sd);
+	else
+		ret = ov5647_write_array(&sensor->sd, sensor_oe_enable_regs,
+					 ARRAY_SIZE(sensor_oe_enable_regs));
 	if (ret < 0) {
-		dev_err(dev, "write sensor_oe_enable_regs error\n");
+		if (IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA))
+			dev_err(dev, "sensor identification failed: %d\n", ret);
+		else
+			dev_err(dev, "write sensor_oe_enable_regs error\n");
 		goto error_clk_disable;
 	}
 
@@ -805,6 +873,7 @@ static int ov5647_power_on(struct device *dev)
 	return 0;
 
 error_clk_disable:
+	gpiod_set_value_cansleep(sensor->reset, 1);
 	clk_disable_unprepare(sensor->xclk);
 error_pwdn:
 	gpiod_set_value_cansleep(sensor->pwdn, 1);
@@ -820,21 +889,22 @@ static int ov5647_power_off(struct device *dev)
 
 	dev_dbg(dev, "OV5647 power off\n");
 
-	ret = ov5647_write_array(&sensor->sd, sensor_oe_disable_regs,
-				 ARRAY_SIZE(sensor_oe_disable_regs));
+	ret = 0;
+	if (!IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA))
+		ret = ov5647_write_array(&sensor->sd, sensor_oe_disable_regs,
+					 ARRAY_SIZE(sensor_oe_disable_regs));
 	if (ret < 0)
 		dev_dbg(dev, "disable oe failed\n");
 
 	/* Enter software standby */
 	ret = ov5647_read(&sensor->sd, OV5647_SW_STANDBY, &rdval);
+	if (!ret)
+		ret = ov5647_write(&sensor->sd, OV5647_SW_STANDBY,
+				   rdval & ~0x01);
 	if (ret < 0)
 		dev_dbg(dev, "software standby failed\n");
 
-	rdval &= ~0x01;
-	ret = ov5647_write(&sensor->sd, OV5647_SW_STANDBY, rdval);
-	if (ret < 0)
-		dev_dbg(dev, "software standby failed\n");
-
+	gpiod_set_value_cansleep(sensor->reset, 1);
 	clk_disable_unprepare(sensor->xclk);
 	gpiod_set_value_cansleep(sensor->pwdn, 1);
 
@@ -952,10 +1022,10 @@ static int ov5647_enum_frame_size(struct v4l2_subdev *sd,
 	const struct v4l2_mbus_framefmt *fmt;
 
 	if (fse->code != MEDIA_BUS_FMT_SBGGR10_1X10 ||
-	    fse->index >= ARRAY_SIZE(ov5647_modes))
+	    fse->index >= ARRAY_SIZE(ov5647_modes) - OV5647_FIRST_MODE)
 		return -EINVAL;
 
-	fmt = &ov5647_modes[fse->index].format;
+	fmt = &ov5647_modes[fse->index + OV5647_FIRST_MODE].format;
 	fse->min_width = fmt->width;
 	fse->max_width = fmt->width;
 	fse->min_height = fmt->height;
@@ -997,7 +1067,8 @@ static int ov5647_set_pad_fmt(struct v4l2_subdev *sd,
 	struct ov5647 *sensor = to_sensor(sd);
 	const struct ov5647_mode *mode;
 
-	mode = v4l2_find_nearest_size(ov5647_modes, ARRAY_SIZE(ov5647_modes),
+	mode = v4l2_find_nearest_size(ov5647_modes + OV5647_FIRST_MODE,
+				      ARRAY_SIZE(ov5647_modes) - OV5647_FIRST_MODE,
 				      format.width, format.height,
 				      fmt->width, fmt->height);
 
@@ -1005,13 +1076,16 @@ static int ov5647_set_pad_fmt(struct v4l2_subdev *sd,
 	mutex_lock(&sensor->lock);
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
 		*v4l2_subdev_state_get_format(sd_state, format->pad) = mode->format;
+		*v4l2_subdev_state_get_crop(sd_state, format->pad) = mode->crop;
 	} else {
 		int exposure_max, exposure_def;
 		int hblank, vblank;
 
 		sensor->mode = mode;
-		__v4l2_ctrl_modify_range(sensor->pixel_rate, mode->pixel_rate,
-					 mode->pixel_rate, 1, mode->pixel_rate);
+		__v4l2_ctrl_modify_range(sensor->pixel_rate,
+					ov5647_pixel_rate(sensor, mode),
+					ov5647_pixel_rate(sensor, mode), 1,
+					ov5647_pixel_rate(sensor, mode));
 
 		hblank = mode->hts - mode->format.width;
 		__v4l2_ctrl_modify_range(sensor->hblank, hblank, hblank, 1,
@@ -1093,6 +1167,9 @@ static int ov5647_detect(struct v4l2_subdev *sd)
 	u8 read;
 	int ret;
 
+	if (IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA))
+		return ov5647_wait_ready(sd);
+
 	ret = ov5647_write(sd, OV5647_SW_RESET, 0x01);
 	if (ret < 0)
 		return ret;
@@ -1124,10 +1201,7 @@ static int ov5647_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 				v4l2_subdev_state_get_format(fh->state, 0);
 	struct v4l2_rect *crop = v4l2_subdev_state_get_crop(fh->state, 0);
 
-	crop->left = OV5647_PIXEL_ARRAY_LEFT;
-	crop->top = OV5647_PIXEL_ARRAY_TOP;
-	crop->width = OV5647_PIXEL_ARRAY_WIDTH;
-	crop->height = OV5647_PIXEL_ARRAY_HEIGHT;
+	*crop = OV5647_DEFAULT_MODE->crop;
 
 	*format = OV5647_DEFAULT_FORMAT;
 
@@ -1234,8 +1308,10 @@ static int ov5647_s_ctrl(struct v4l2_ctrl *ctrl)
 	 * to H/W at this time. Instead the controls will be restored
 	 * at s_stream(1) time.
 	 */
-	if (pm_runtime_get_if_in_use(&client->dev) == 0)
-		return 0;
+	ret = pm_runtime_get_if_in_use(&client->dev);
+	if (ret <= 0)
+		return ret;
+	ret = 0;
 
 	switch (ctrl->id) {
 	case V4L2_CID_AUTO_WHITE_BALANCE:
@@ -1272,7 +1348,8 @@ static int ov5647_s_ctrl(struct v4l2_ctrl *ctrl)
 		dev_info(&client->dev,
 			 "Control (id:0x%x, val:0x%x) not supported\n",
 			 ctrl->id, ctrl->val);
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 	}
 
 	pm_runtime_put(&client->dev);
@@ -1287,9 +1364,16 @@ static const struct v4l2_ctrl_ops ov5647_ctrl_ops = {
 static int ov5647_init_controls(struct ov5647 *sensor)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&sensor->sd);
+	struct v4l2_fwnode_device_properties props;
+	u64 pixel_rate = ov5647_pixel_rate(sensor, sensor->mode);
 	int hblank, exposure_max, exposure_def;
+	int ret;
 
-	v4l2_ctrl_handler_init(&sensor->ctrls, 9);
+	ret = v4l2_fwnode_device_parse(&client->dev, &props);
+	if (ret)
+		return ret;
+
+	v4l2_ctrl_handler_init(&sensor->ctrls, 12);
 
 	sensor->ctrls.lock = &sensor->lock;
 
@@ -1318,9 +1402,8 @@ static int ov5647_init_controls(struct ov5647 *sensor)
 	/* By default, PIXEL_RATE is read only, but it does change per mode */
 	sensor->pixel_rate = v4l2_ctrl_new_std(&sensor->ctrls, &ov5647_ctrl_ops,
 					       V4L2_CID_PIXEL_RATE,
-					       sensor->mode->pixel_rate,
-					       sensor->mode->pixel_rate, 1,
-					       sensor->mode->pixel_rate);
+					       pixel_rate, pixel_rate, 1,
+					       pixel_rate);
 
 	/* By default, HBLANK is read only, but it does change per mode. */
 	hblank = sensor->mode->hts - sensor->mode->format.width;
@@ -1340,6 +1423,8 @@ static int ov5647_init_controls(struct ov5647 *sensor)
 				     ARRAY_SIZE(ov5647_test_pattern_menu) - 1,
 				     0, 0, ov5647_test_pattern_menu);
 
+	v4l2_ctrl_new_fwnode_properties(&sensor->ctrls, &ov5647_ctrl_ops,
+					&props);
 	if (sensor->ctrls.error)
 		goto handler_free;
 
@@ -1373,6 +1458,10 @@ static int ov5647_parse_dt(struct ov5647 *sensor, struct device_node *np)
 	if (ret)
 		return ret;
 
+	if (IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA) &&
+	    bus_cfg.bus.mipi_csi2.num_data_lanes != 2)
+		return -EINVAL;
+
 	sensor->clock_ncont = bus_cfg.bus.mipi_csi2.flags &
 			      V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK;
 
@@ -1385,7 +1474,6 @@ static int ov5647_probe(struct i2c_client *client)
 	struct device *dev = &client->dev;
 	struct ov5647 *sensor;
 	struct v4l2_subdev *sd;
-	u32 xclk_freq;
 	int ret;
 
 	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
@@ -1405,18 +1493,25 @@ static int ov5647_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(sensor->xclk),
 				     "could not get xclk\n");
 
-	xclk_freq = clk_get_rate(sensor->xclk);
-	if (xclk_freq != 25000000) {
-		dev_err(dev, "Unsupported clock frequency: %u\n", xclk_freq);
+	sensor->xclk_freq = clk_get_rate(sensor->xclk);
+	if (sensor->xclk_freq != 25000000 &&
+	    !(IS_ENABLED(CONFIG_VIDEO_OV5647_LIBCAMERA) &&
+	      sensor->xclk_freq == 24000000)) {
+		dev_err(dev, "Unsupported clock frequency: %u\n",
+			sensor->xclk_freq);
 		return -EINVAL;
 	}
 
 	/* Request the power down GPIO asserted. */
 	sensor->pwdn = devm_gpiod_get_optional(dev, "pwdn", GPIOD_OUT_HIGH);
-	if (IS_ERR(sensor->pwdn)) {
-		dev_err(dev, "Failed to get 'pwdn' gpio\n");
-		return -EINVAL;
-	}
+	if (IS_ERR(sensor->pwdn))
+		return dev_err_probe(dev, PTR_ERR(sensor->pwdn),
+				     "Failed to get 'pwdn' gpio\n");
+
+	sensor->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(sensor->reset))
+		return dev_err_probe(dev, PTR_ERR(sensor->reset),
+				     "Failed to get 'reset' gpio\n");
 
 	mutex_init(&sensor->lock);
 
@@ -1424,6 +1519,7 @@ static int ov5647_probe(struct i2c_client *client)
 
 	sd = &sensor->sd;
 	v4l2_i2c_subdev_init(sd, client, &ov5647_subdev_ops);
+	v4l2_i2c_subdev_set_name(sd, client, "ov5647", NULL);
 	sd->internal_ops = &ov5647_subdev_internal_ops;
 	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
 
@@ -1445,19 +1541,25 @@ static int ov5647_probe(struct i2c_client *client)
 	if (ret < 0)
 		goto power_off;
 
-	ret = v4l2_async_register_subdev(sd);
-	if (ret < 0)
-		goto power_off;
-
-	/* Enable runtime PM and turn off the device */
+	/* Runtime PM must be ready before a receiver can use this sensor. */
 	pm_runtime_set_active(dev);
+	pm_runtime_get_noresume(dev);
 	pm_runtime_enable(dev);
-	pm_runtime_idle(dev);
+
+	ret = v4l2_async_register_subdev_sensor(sd);
+	if (ret < 0)
+		goto pm_disable;
+
+	pm_runtime_put(dev);
 
 	dev_dbg(dev, "OmniVision OV5647 camera driver probed\n");
 
 	return 0;
 
+pm_disable:
+	pm_runtime_disable(dev);
+	pm_runtime_put_noidle(dev);
+	pm_runtime_set_suspended(dev);
 power_off:
 	ov5647_power_off(dev);
 entity_cleanup:
@@ -1476,10 +1578,13 @@ static void ov5647_remove(struct i2c_client *client)
 	struct ov5647 *sensor = to_sensor(sd);
 
 	v4l2_async_unregister_subdev(&sensor->sd);
+	pm_runtime_disable(&client->dev);
+	if (!pm_runtime_status_suspended(&client->dev))
+		ov5647_power_off(&client->dev);
+	pm_runtime_set_suspended(&client->dev);
 	media_entity_cleanup(&sensor->sd.entity);
 	v4l2_ctrl_handler_free(&sensor->ctrls);
 	v4l2_device_unregister_subdev(sd);
-	pm_runtime_disable(&client->dev);
 	mutex_destroy(&sensor->lock);
 }
 
@@ -1488,14 +1593,14 @@ static const struct dev_pm_ops ov5647_pm_ops = {
 };
 
 static const struct i2c_device_id ov5647_id[] = {
-	{ "ov5647" },
+	{ OV5647_DRIVER_NAME },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(i2c, ov5647_id);
 
 #if IS_ENABLED(CONFIG_OF)
 static const struct of_device_id ov5647_of_match[] = {
-	{ .compatible = "ovti,ov5647" },
+	{ .compatible = OV5647_COMPATIBLE },
 	{ /* sentinel */ },
 };
 MODULE_DEVICE_TABLE(of, ov5647_of_match);
@@ -1504,7 +1609,7 @@ MODULE_DEVICE_TABLE(of, ov5647_of_match);
 static struct i2c_driver ov5647_driver = {
 	.driver = {
 		.of_match_table = of_match_ptr(ov5647_of_match),
-		.name	= "ov5647",
+		.name	= OV5647_DRIVER_NAME,
 		.pm	= &ov5647_pm_ops,
 	},
 	.probe		= ov5647_probe,

@@ -118,7 +118,12 @@ obj-$(CONFIG_VIDEO_OV2740) += ov2740.o
 obj-$(CONFIG_VIDEO_OV4689) += ov4689.o
 obj-$(CONFIG_VIDEO_OV5640) += ov5640.o
 obj-$(CONFIG_VIDEO_OV5645) += ov5645.o
+ifeq ($(CONFIG_VIDEO_OV5647_LIBCAMERA),y)
+obj-$(CONFIG_VIDEO_OV5647) += ov5647_libcamera.o
+ov5647_libcamera-y := ov5647.o
+else
 obj-$(CONFIG_VIDEO_OV5647) += ov5647.o
+endif
 obj-$(CONFIG_VIDEO_OV5648) += ov5648.o
 obj-$(CONFIG_VIDEO_OV5670) += ov5670.o
 obj-$(CONFIG_VIDEO_OV5675) += ov5675.o
