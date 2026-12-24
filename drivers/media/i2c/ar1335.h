@@ -246,6 +246,7 @@ struct ar1335 {
 
 	int power_on;
 
+	struct v4l2_mbus_config mbus_config;
 	uint16_t mipi_lane_config;
 	uint16_t mipi_clk_config;
 

@@ -6,7 +6,7 @@
 	pinctrl-0 = <&pinctrl_lpi2c3>;
 	status = "okay";
 	sensor_mipi2: mipi2@42 {
-		compatible = "aptina,ar1335_mcu";
+		compatible = "econ,ecam131-cumi1335", "aptina,ar1335_mcu";
 		reg = <0x42>;
 		clocks = <&clk IMX93_CLK_MIPI_PHY_CFG>;
 		clock-names = "xclk";
@@ -23,6 +23,7 @@
 			ar1335_mipi_ep: endpoint {
 				remote-endpoint = <&mipi_csi_ep>;
 				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <600000000>;
 				clock-lanes = <0>;
 			};
 		};

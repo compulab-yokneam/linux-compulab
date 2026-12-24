@@ -83,6 +83,21 @@ static int ar1335_write(struct i2c_client *client, u8 * val, u32 count)
 	return 0;
 }
 
+static int ar1335_write_header(struct i2c_client *client, u8 *header)
+{
+	int ret;
+
+	ret = ar1335_write(client, header, TX_LEN_PKT);
+	if (ret)
+		return ret;
+
+	/* Allow the MCU to process the length before the separate payload
+	 * transaction. Back-to-back writes at 400 kHz can NACK the payload.
+	 */
+	usleep_range(1000, 1500);
+	return 0;
+}
+
 static int ar1335_read(struct i2c_client *client, u8 * val, u32 count)
 {
 	int ret;
@@ -1531,7 +1546,9 @@ static int mcu_get_cmd_status(struct i2c_client *client,
 	mc_data_1335[3] = payload_len & 0xFF;
 	mc_data_1335[4] = errorcheck(&mc_data_1335[2], 2);
 
-	ar1335_write(client, mc_data_1335, TX_LEN_PKT);
+	err = ar1335_write_header(client, mc_data_1335);
+	if (err)
+		return err;
 
 	mc_data_1335[0] = CMD_SIGNATURE;
 	mc_data_1335[1] = CMD_ID_GET_STATUS;
@@ -1667,7 +1684,9 @@ static int mcu_isp_init(struct i2c_client *client)
 	mc_data_1335[3] = payload_len & 0xFF;
 	mc_data_1335[4] = errorcheck(&mc_data_1335[2], 2);
 
-	ar1335_write(client, mc_data_1335, TX_LEN_PKT);
+	err = ar1335_write_header(client, mc_data_1335);
+	if (err)
+		return err;
 
 	mc_data_1335[0] = CMD_SIGNATURE;
 	mc_data_1335[1] = CMD_ID_INIT_CAM;
@@ -1862,7 +1881,9 @@ static int mcu_isp_configuration(uint8_t cmd_id,struct i2c_client *client)
 	mc_data_1335[3] = payload_len & 0xFF;
 	mc_data_1335[4] = errorcheck(&mc_data_1335[2], 2);
 
-	ar1335_write(client, mc_data_1335, TX_LEN_PKT);
+	err = ar1335_write_header(client, mc_data_1335);
+	if (err)
+		goto exit;
 
 	mc_data_1335[0] = CMD_SIGNATURE;
 	mc_data_1335[1] = cmd_id;
@@ -1928,6 +1949,33 @@ static int mcu_isp_configuration(uint8_t cmd_id,struct i2c_client *client)
 	/* unlock semaphore */
 	mutex_unlock(&mcu_i2c_mutex_1335);
 	return err;
+}
+
+static int ar1335_configure_lanes(struct i2c_client *client)
+{
+	u8 cmd = CMD_ID_INIT_CAM, result;
+	u16 status;
+	int ret;
+
+	/*
+	 * The camera can stay powered across a host reset. Lane selection
+	 * is only legal before ISP init. On the fixed two-lane UCM carrier
+	 * reuse a running ISP, as mcu_isp_init() does later in probe.
+	 */
+	if (of_machine_is_compatible("compulab,ucm-imx93") &&
+	    ar1335_data.mipi_lane_config == 2) {
+		ret = mcu_get_cmd_status(client, &cmd, &status, &result);
+		if (ret)
+			return ret;
+		if (cmd != CMD_ID_INIT_CAM)
+			return -EIO;
+		if (status == MCU_CMD_STATUS_SUCCESS && result == ERRCODE_SUCCESS) {
+			dev_info(&client->dev, "ISP already initialized, retaining lane configuration\n");
+			return 0;
+		}
+	}
+
+	return mcu_isp_configuration(CMD_ID_LANE_CONFIG, client);
 }
 
 static int mcu_stream_config(struct i2c_client *client, uint32_t format,
@@ -1997,7 +2045,11 @@ issue_cmd:
 	mc_data_1335[3] = payload_len & 0xFF;
 	mc_data_1335[4] = errorcheck(&mc_data_1335[2], 2);
 
-	ar1335_write(client, mc_data_1335, TX_LEN_PKT);
+	err = ar1335_write_header(client, mc_data_1335);
+	if (err) {
+		ret = err;
+		goto exit;
+	}
 
 	mc_data_1335[0] = CMD_SIGNATURE;
 	mc_data_1335[1] = CMD_ID_STREAM_CONFIG;
@@ -2709,7 +2761,18 @@ static const struct v4l2_subdev_video_ops ar1335_subdev_video_ops = {
 	.s_stream = ar1335_s_stream,
 };
 
+static int ar1335_get_mbus_config(struct v4l2_subdev *sd, unsigned int pad,
+				  struct v4l2_mbus_config *config)
+{
+	if (pad != 0)
+		return -EINVAL;
+
+	*config = ar1335_data.mbus_config;
+	return 0;
+}
+
 static const struct v4l2_subdev_pad_ops ar1335_subdev_pad_ops = {
+	.get_mbus_config       = ar1335_get_mbus_config,
 	.enum_frame_size       = ar1335_enum_framesizes,
 	.enum_frame_interval   = ar1335_enum_frameintervals,
 	.enum_mbus_code        = ar1335_enum_mbus_code,
@@ -3205,7 +3268,8 @@ static int ar1335_parse_and_get_gpios(struct device *dev)
 	return 0;
 }
 
-static int ar1335_check_endpoint(struct device *dev, u16 *num_lanes)
+static int ar1335_parse_endpoint(struct device *dev,
+				 struct v4l2_mbus_config *config)
 {
 	struct v4l2_fwnode_endpoint endpoint = {
 		.bus_type = V4L2_MBUS_CSI2_DPHY,
@@ -3230,7 +3294,10 @@ static int ar1335_check_endpoint(struct device *dev, u16 *num_lanes)
 			"e-CAM131 requires two or four MIPI CSI-2 data lanes\n");
 		ret = -EINVAL;
 	} else {
-		*num_lanes = endpoint.bus.mipi_csi2.num_data_lanes;
+		config->type = endpoint.bus_type;
+		config->bus.mipi_csi2 = endpoint.bus.mipi_csi2;
+		if (endpoint.nr_of_link_frequencies == 1)
+			config->link_freq = endpoint.link_frequencies[0];
 	}
 
 	v4l2_fwnode_endpoint_free(&endpoint);
@@ -3251,7 +3318,7 @@ static int ar1335_probe(struct i2c_client *client)
 
 	int ret, frm_fmt_size = 0, i;
 	uint16_t sensor_id = 0;
-	u16 num_lanes;
+	struct v4l2_mbus_config mbus_config = {};
 
 	if (!IS_ENABLED(CONFIG_OF) || !node)
 		return -EINVAL;
@@ -3260,14 +3327,15 @@ static int ar1335_probe(struct i2c_client *client)
 	if (IS_ERR(pinctrl))
 		dev_warn(dev, "no pin available\n");
 
-	ret = ar1335_check_endpoint(dev, &num_lanes);
+	ret = ar1335_parse_endpoint(dev, &mbus_config);
 	if (ret)
 		return ret;
 
 	/* Set initial values for the sensor struct. */
 	memset(&ar1335_data, 0, sizeof(ar1335_data));
 	ar1335_data.prev_stream_index = U16_MAX;
-	ar1335_data.mipi_lane_config = num_lanes;
+	ar1335_data.mbus_config = mbus_config;
+	ar1335_data.mipi_lane_config = mbus_config.bus.mipi_csi2.num_data_lanes;
 
 	ret = ar1335_parse_and_get_gpios(dev);
 	if (ret == -EPROBE_DEFER)
@@ -3310,7 +3378,7 @@ static int ar1335_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	ret = mcu_isp_configuration(CMD_ID_LANE_CONFIG, client);
+	ret = ar1335_configure_lanes(client);
 	if(ret)
 	{
 		dev_err(dev, "Error occurred in configuring mipi lanes\n");
