@@ -5,3 +5,7 @@
 &codec {
 	status = "okay";
 };
+
+&wm8962_sound {
+	status = "okay";
+};

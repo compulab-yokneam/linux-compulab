@@ -32,7 +32,8 @@
 		regulator-always-on;
 	};
 
-	sound-wm8962 {
+	wm8962_sound: sound-wm8962 {
+		status = "disabled";
 		compatible = "fsl,imx-audio-wm8962x";
 		model = "wm8962-audio";
 		audio-cpu = <&sai1>;
@@ -160,13 +161,6 @@
 		compatible = "atmel,24c08";
 		reg = <0x54>;
 		pagesize = <16>;
-	};
-
-	goodix_ts: goodix@5d {
-		compatible = "goodix,gt911";
-		reg = <0x5d>;
-		pinctrl-names = "default";
-		status = "disabled";
 	};
 
 	sensor_mipi2: mipi2@42 {
@@ -399,12 +393,6 @@
 		>;
 	};
 
-
-	touchscreen0_pins: ts0grp {
-		fsl,pins = <
-			MX93_PAD_GPIO_IO20__GPIO2_IO20		0x31e
-		>;
-	};
 	touchscreen1_pins: ts1grp {
 		fsl,pins = <
 			MX93_PAD_GPIO_IO21__GPIO2_IO21		0x31e
