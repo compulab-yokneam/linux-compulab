@@ -120,3 +120,7 @@ dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2-ar0830-libcamera-csi2.dtbo
 # OV5647 through CSIS / rkisp1, independent of the VVCAM overlays.
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2-ov5647-libcamera-csi1.dtbo
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2-ov5647-libcamera-csi2.dtbo
+
+# IQL-IMX678/FF on EB-EVCAMIQL through CSIS / rkisp1.
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2-imx678-libcamera-csi1.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx8pv2-imx678-libcamera-csi2.dtbo

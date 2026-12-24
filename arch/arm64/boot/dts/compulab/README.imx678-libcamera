@@ -1,0 +1,120 @@
+MCM-iMX8Pv2 / EB-EVCAMIQL / IQL-IMX678/FF (libcamera)
+====================================================
+
+The kernel driver and binding are based on Linux v7.3.10:
+https://github.com/gregkh/linux/blob/v7.3.10/drivers/media/i2c/imx678.c
+https://github.com/gregkh/linux/blob/v7.3.10/Documentation/devicetree/bindings/media/i2c/sony,imx678.yaml
+
+The BSP driver adds a selectable 1920x1080 sensor window alongside the
+original 3856x2180 mode. V4L2 format negotiation updates the sensor crop
+and blanking controls while preserving the selected link's line timing.
+
+Enable arch/arm64/configs/libcamera-imx.config and use:
+
+  mcm-imx8pv2-libcamera-base.dtb
+  mcm-imx8pv2-imx678-libcamera-csi1.dtbo  (CAM1 / CSI1)
+  mcm-imx8pv2-imx678-libcamera-csi2.dtbo  (CAM2 / CSI2)
+
+Apply the appropriate overlay, or both for a two-sensor setup. Each overlay
+connects the sensor through upstream CSIS to its rkisp1 ISP. These are
+libcamera overlays; do not combine them with another sensor overlay on the
+same CSI port or with the legacy VVCAM camera graph.
+
+Image orientation
+-----------------
+
+Both IMX678 overlays default to rotation = <180>. Libcamera reads this
+mounting correction and enables both sensor flips for its default upright
+orientation. Rotation is performed in the sensor, without a software video
+rotation stage. To select the original unrotated default on either port,
+change that sensor node to rotation = <0> and rebuild/install its overlay.
+The two ports may use different rotation settings.
+
+The driver reports the Bayer phase corresponding to the flips: RGGB for
+neither flip, GRBG for horizontal, GBRG for vertical and BGGR for both.
+The format is updated even while the sensor is powered down. Monochrome
+output remains Y12. Flips are locked while streaming because changing the
+Bayer phase requires the ISP to be configured again.
+
+Applications using the libcamera orientation API can also select the
+orientation per stream configuration. With the default 180-degree mounting
+correction, cam --orientation=rot0 applies that correction, while
+cam --orientation=rot180 selects the native unrotated readout. For direct
+V4L2 applications the rotation property is metadata; those applications
+must configure horizontal_flip and vertical_flip themselves before starting
+capture. Setting both flips to 1 rotates the image by 180 degrees.
+
+Validated on an IMX678-connected DUT: both ports report 180 degrees, use
+horizontal_flip=1 and vertical_flip=1, and report BGGR12 while capturing.
+Before/after JPEG images confirm the 180-degree rotation on both cameras.
+The rot180 application override restores both flips to zero, and a later
+default capture restores them to one. Simultaneous 1080p capture retains
+approximately 30 fps on CSI1 and 25 fps on CSI2. Colour and timing tuning
+remain uncalibrated; the IMX662 driver and overlays are unchanged.
+
+                    CSI1 / CAM1       CSI2 / CAM2
+Sensor bus          i2c5 (Linux 4)     i2c6 (Linux 5)
+I2C address         0x1a               0x1a
+Power enable        sbc_gpio 8        sbc_gpio 13
+Reset (active low)  sbc_gpio 7        sbc_gpio 12
+Clock               Si5351 CLK0       Si5351 CLK1
+Input clock         37.125 MHz        37.125 MHz
+CSI-2 data lanes    1,2,3,4            1,2,3,4
+Link frequency      445.5 MHz         360 MHz
+Lane bit rate       891 Mbit/s        720 Mbit/s
+RAW12 burst rate    297 Mpixel/s      240 Mpixel/s
+Pixel format        RAW12             RAW12
+CSIS wrap clock     400 MHz           266.666667 MHz
+CSIS PHY reference  24 MHz            24 MHz (shared)
+Nominal frame rate  30 fps            25 fps
+
+The 891 Mbit/s four-lane RAW12 stream can deliver 297 Mpixel/s during
+line bursts. The default 250 MHz CSIS wrap clock causes FIFO overflows
+and no captured frames on CSI1. CAM2 has a 277 MHz clock-driver limit,
+so requesting 400 MHz silently yields 266.666667 MHz from the 800 MHz PLL.
+The original 445.5 MHz CAM2 link produced wrapped/overlapping images.
+Use its supported 360 MHz link to keep RAW12 bursts below that receiver
+rate. Both sensors retain the same 37.125 MHz input clock; the upstream
+driver selects the matching HMAX (1100/1320) for 30/25 fps at VMAX 2250.
+The overlays explicitly set the shared PHY reference to 24 MHz.
+clock-frequency must also match because the receiver driver applies it
+after assigned-clock-rates during probe.
+
+Si5351 control is on CSI1 I2C at 0x60, including CAM2-only operation. The
+adapter must retain the documented CSI1 I2C routing (R1/R2). The 25 MHz
+Si5351 reference is defined once in the carrier base tree.
+
+The overlays describe the sensor's nominal rails: AVDD 3.3 V, DVDD 1.1 V
+and OVDD 1.8 V. Verify the module pinout, adapter revision and measured rails
+before powering the camera. Fixed-regulator nodes cannot change adapter
+switches. In the available Rev 1.0 schematic, CAM1 DVDD has a 60k upper
+divider resistor and 75k || 300k lower resistors around a 0.6 V reference,
+giving 1.2 V with the voltage-selection switches open. Closing those
+switches raises DVDD; a 1.1 V setting is not shown. Confirm whether the
+actual adapter has been revised or modified, or whether the module has
+its own applicable regulation, before using this configuration. The module
+power-enable GPIO is shared by its three rails.
+
+The upstream driver identifies and configures the sensor directly. It does
+not use an e-con MCU, an external ISP or the EB-EVCAMRPI wiring from the
+previous e-CAM810 evaluation. A missing I2C response must be resolved through
+power/reset/clock/wiring checks before trying another address.
+
+Use a matching kernel, modules, base DTB and overlays. For simultaneous
+capture request 1920x1080 on both cameras. Libcamera selects the real
+1920x1080 sensor window at (968,568), relative to the native pixel array.
+The offsets from the effective area are (968,548), aligned to four pixels.
+This is a centre crop without binning and has a narrower field of view
+than the full-array mode. Scaling 3856-pixel input after the ISP cannot
+avoid the overlapping images seen when both wide inputs run together.
+Use the original full-array mode only for single-camera operation.
+
+Known mode-switch limitation: the first full-array stream after a 1080p
+stream can retain stale blanking timing, giving about 20.15 / 16.8 fps.
+Stop and restart the full-array stream to restore 30 / 25 fps. A short
+full-array warm-up capture before the preview provides the same workaround.
+
+Simultaneous 1920x1080 NV12 capture has been tested with 300 CSI1 frames
+at approximately 30 fps and 250 CSI2 frames at 25 fps. Captured images
+from both sensors were inspected for overlap. The profile remains
+uncalibrated for colour, black levels and sensor delays.
