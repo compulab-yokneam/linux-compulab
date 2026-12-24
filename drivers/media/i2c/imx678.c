@@ -722,15 +722,8 @@ static inline struct imx678 *to_imx678(struct v4l2_subdev *_sd)
 
 static u32 imx678_default_mbus_code(struct imx678 *imx678)
 {
-	static const u32 bayer_codes[2][2] = {
-		{ MEDIA_BUS_FMT_SRGGB12_1X12, MEDIA_BUS_FMT_SGRBG12_1X12 },
-		{ MEDIA_BUS_FMT_SGBRG12_1X12, MEDIA_BUS_FMT_SBGGR12_1X12 },
-	};
-
-	if (imx678->info->type == IMX678_MONOCHROME)
-		return imx678->info->codes[0];
-
-	return bayer_codes[imx678->vflip->val][imx678->hflip->val];
+	/* The sensor shifts the readout to preserve Bayer order when flipped. */
+	return imx678->info->codes[0];
 }
 
 static bool imx678_mbus_code_supported(struct imx678 *imx678, u32 code)
@@ -743,7 +736,7 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 	struct imx678 *imx678 = container_of_const(ctrl->handler, struct
 						   imx678, ctrl_handler);
 	struct i2c_client *client = v4l2_get_subdevdata(&imx678->sd);
-	struct v4l2_mbus_framefmt *format;
+	const struct v4l2_mbus_framefmt *format;
 	struct v4l2_subdev_state *state;
 	int ret = 0;
 
@@ -771,7 +764,7 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 	 * and streaming (usage count != 0)
 	 */
 	if (!pm_runtime_get_if_in_use(&client->dev))
-		goto update_format;
+		return 0;
 
 	switch (ctrl->id) {
 	case V4L2_CID_VBLANK:
@@ -816,10 +809,6 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 	}
 
 	pm_runtime_put(&client->dev);
-
-update_format:
-	if (!ret && (ctrl->id == V4L2_CID_HFLIP || ctrl->id == V4L2_CID_VFLIP))
-		format->code = imx678_default_mbus_code(imx678);
 
 	return ret;
 }
@@ -1037,7 +1026,7 @@ static int imx678_enable_streams(struct v4l2_subdev *sd,
 		goto err_rpm_put;
 	}
 
-	/* Flips change the Bayer layout and require reconfiguring the ISP. */
+	/* Keep the configured image orientation stable throughout capture. */
 	__v4l2_ctrl_grab(imx678->hflip, true);
 	__v4l2_ctrl_grab(imx678->vflip, true);
 
@@ -1287,12 +1276,8 @@ static int imx678_init_controls(struct imx678 *imx678)
 
 	imx678->hflip = v4l2_ctrl_new_std(ctrl_hdlr, &imx678_ctrl_ops,
 					 V4L2_CID_HFLIP, 0, 1, 1, 0);
-	if (imx678->hflip && imx678->info->type == IMX678_COLOR)
-		imx678->hflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 	imx678->vflip = v4l2_ctrl_new_std(ctrl_hdlr, &imx678_ctrl_ops,
 					 V4L2_CID_VFLIP, 0, 1, 1, 0);
-	if (imx678->vflip && imx678->info->type == IMX678_COLOR)
-		imx678->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 
 	v4l2_ctrl_new_std_menu_items(ctrl_hdlr, &imx678_ctrl_ops,
 				     V4L2_CID_TEST_PATTERN,

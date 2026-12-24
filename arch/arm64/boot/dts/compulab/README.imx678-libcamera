@@ -30,11 +30,12 @@ rotation stage. To select the original unrotated default on either port,
 change that sensor node to rotation = <0> and rebuild/install its overlay.
 The two ports may use different rotation settings.
 
-The driver reports the Bayer phase corresponding to the flips: RGGB for
-neither flip, GRBG for horizontal, GBRG for vertical and BGGR for both.
-The format is updated even while the sensor is powered down. Monochrome
-output remains Y12. Flips are locked while streaming because changing the
-Bayer phase requires the ISP to be configured again.
+The sensor preserves RGGB Bayer ordering when flipped by shifting the
+readout by one pixel. The driver therefore reports RGGB12 for all flip
+combinations and does not mark the flip controls as changing the Bayer
+layout. Reporting BGGR for a 180-degree flip incorrectly exchanges red
+and blue in the ISP. Monochrome output remains Y12. Flips are locked while
+streaming to keep the configured orientation stable throughout capture.
 
 Applications using the libcamera orientation API can also select the
 orientation per stream configuration. With the default 180-degree mounting
@@ -44,13 +45,13 @@ V4L2 applications the rotation property is metadata; those applications
 must configure horizontal_flip and vertical_flip themselves before starting
 capture. Setting both flips to 1 rotates the image by 180 degrees.
 
-Validated on an IMX678-connected DUT: both ports report 180 degrees, use
-horizontal_flip=1 and vertical_flip=1, and report BGGR12 while capturing.
-Before/after JPEG images confirm the 180-degree rotation on both cameras.
-The rot180 application override restores both flips to zero, and a later
-default capture restores them to one. Simultaneous 1080p capture retains
-approximately 30 fps on CSI1 and 25 fps on CSI2. Colour and timing tuning
-remain uncalibrated; the IMX662 driver and overlays are unchanged.
+The 180-degree correction and its application override have been checked
+on both ports. Simultaneous 1080p capture reached approximately 30 fps on
+CSI1 and 25 fps on CSI2. The Bayer-order correction was then validated on
+CSI2 in a mixed IMX662/CSI1 and IMX678/CSI2 setup: both flips are 1 while
+the format remains RGGB12, before/after images show the red/blue correction,
+and rotated RAW DNG capture succeeds. The full-resolution preview retains
+the 180-degree correction. Colour and timing tuning remain uncalibrated.
 
                     CSI1 / CAM1       CSI2 / CAM2
 Sensor bus          i2c5 (Linux 4)     i2c6 (Linux 5)
