@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#include "overlay.h"
+
+&{/} {
+	/* EB-EVCAMIQL module power feeds the three sensor supplies. */
+	evcamiql_cam1_power: regulator-evcamiql-cam1-power {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-power";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&sbc_3v3>;
+		gpio = <&sbc_gpio 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+		status = "okay";
+	};
+
+	/* Voltage selection is by the adapter switches, not by software. */
+	evcamiql_cam1_vana: regulator-evcamiql-cam1-vana {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vana";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+
+	evcamiql_cam1_vdig: regulator-evcamiql-cam1-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vdig";
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+
+	evcamiql_cam1_vif: regulator-evcamiql-cam1-vif {
+		compatible = "regulator-fixed";
+		regulator-name = "evcamiql-cam1-vif";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&evcamiql_cam1_power>;
+	};
+};
+
+&evcamiql_clk {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clkout@0 {
+		reg = <0>;
+		clock-frequency = <37125000>;
+	};
+};
+
+&i2c5 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	imx662_csi1: imx662_csi1@1a {
+		compatible = "sony,imx662";
+		reg = <0x1a>;
+		clocks = <&evcamiql_clk 0>;
+		assigned-clocks = <&evcamiql_clk 0>;
+		assigned-clock-rates = <37125000>;
+		/* Assert low for reset; deassert high to run. */
+		reset-gpios = <&sbc_gpio 7 GPIO_ACTIVE_LOW>;
+		avdd-supply = <&evcamiql_cam1_vana>;
+		dvdd-supply = <&evcamiql_cam1_vdig>;
+		ovdd-supply = <&evcamiql_cam1_vif>;
+		rotation = <0>;
+		orientation = <0>;
+
+		port {
+			imx662_csi1_out: endpoint {
+				remote-endpoint = <&imx662_csi1_in>;
+				clock-lanes = <0>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <297000000>;
+			};
+		};
+	};
+};
+
+&mipi_csi_0 {
+	/* Four-lane RAW12 at 297 MHz has a 198 Mpixel/s transport rate. */
+	clock-frequency = <400000000>;
+	assigned-clocks = <&clk IMX8MP_CLK_MEDIA_CAM1_PIX>,
+			  <&clk IMX8MP_CLK_MEDIA_MIPI_PHY1_REF>;
+	assigned-clock-parents = <&clk IMX8MP_SYS_PLL1_800M>,
+				 <&clk IMX8MP_CLK_24M>;
+	assigned-clock-rates = <400000000>, <24000000>;
+	status = "okay";
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		port@0 {
+			reg = <0>;
+			imx662_csi1_in: endpoint {
+				remote-endpoint = <&imx662_csi1_out>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+		port@1 {
+			reg = <1>;
+			endpoint {
+				remote-endpoint = <&imx662_isp0_in>;
+			};
+		};
+	};
+};
+
+&isp_0 {
+	assigned-clocks = <&clk IMX8MP_CLK_MEDIA_ISP>;
+	assigned-clock-parents = <&clk IMX8MP_SYS_PLL1_800M>;
+	assigned-clock-rates = <400000000>;
+	status = "okay";
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		/* i.MX8MP feeds the ISP from the external CSI receiver. */
+		port@1 {
+			reg = <1>;
+			imx662_isp0_in: endpoint {
+				bus-type = <5>; /* Parallel pixel link from CSIS. */
+				bus-width = <12>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				pclk-sample = <1>;
+				remote-endpoint = <&mipi_csi_0_out>;
+			};
+		};
+	};
+};
+
+/* Enable the upstream DW100 memory-to-memory scaler for libcamera. */
+&dewarp {
+	status = "okay";
+};

@@ -1,0 +1,77 @@
+MCM-iMX8Pv2 / EB-EVCAMIQL / IMX662 (libcamera)
+============================================
+
+This is an initial IMX662 integration, based on Alexander Shiyan's series:
+https://lwn.net/Articles/1062834/
+https://lore.kernel.org/all/20260312150437.1091195-1-eagle.alexander923@gmail.com/
+
+Timing and low-conversion-gain handling incorporate the review findings:
+https://marc.info/?l=devicetree&m=177339212126900&w=2
+https://github.com/6by9/linux/tree/mainline_imx662
+
+The IQL module described by the manufacturer is IQL-IMX662/FF. IMX622 is
+a different sensor; this driver does not establish compatibility with it.
+The BSP driver verifies the factory ID at 0x4d1c (masked value 0x296)
+during probe. This check is from the later Starvis 2
+IMX662 series; it was absent from the original March driver.
+
+Enable arch/arm64/configs/libcamera-imx.config, then use:
+
+  mcm-imx8pv2-libcamera-base.dtb
+  mcm-imx8pv2-imx662-libcamera-csi1.dtbo  (CAM1 / CSI1)
+  mcm-imx8pv2-imx662-libcamera-csi2.dtbo  (CAM2 / CSI2)
+
+Use either overlay separately, or both for simultaneous operation. Only one
+sensor overlay may own each CSI port. Do not combine the libcamera graph
+with the legacy VVCAM graph. CONFIG_VIDEO_IMX662 produces imx662.ko.
+
+                    CSI1 / CAM1       CSI2 / CAM2
+Sensor bus          i2c5 (Linux 4)     i2c6 (Linux 5)
+Sensor address      0x1a               0x1a
+Power enable        sbc_gpio 8        sbc_gpio 13
+Reset (active low)  sbc_gpio 7        sbc_gpio 12
+Clock               Si5351 CLK0       Si5351 CLK1
+Input clock         37.125 MHz        37.125 MHz
+CSI-2 data lanes    1,2,3,4            1,2,3,4
+Link frequency      297 MHz           297 MHz
+CSIS wrap clock     400 MHz           266.666667 MHz
+CSIS PHY reference  24 MHz            24 MHz (shared)
+Initial image       1920x1080 RAW12   1920x1080 RAW12
+Default frame rate  30 fps            30 fps
+
+Si5351 control is on i2c5 at 0x60 even for CAM2-only operation. The shared
+reference clock is in sbc-mcm8pv2-csi.dtsi; each overlay configures its own
+output without replacing the other camera's clock. RAW12 transport is
+198 Mpixel/s, below both receiver clocks.
+
+The sensor's timing clock is 222.75 MHz, with three virtual pixels per
+74.25 MHz HMAX tick. At the selected link HMAX=990 and default VMAX=2500
+correspond to 30 fps. HBLANK includes the active width and has a step of
+three pixels. It is not the number added directly to the HMAX register.
+Exposure and frame duration use this timing clock, not CSI transport rate.
+Automatic high-conversion-gain switching is disabled to keep the 0.3 dB
+gain law continuous for libcamera. Initial support fixes the effective
+1920x1080 sensor window; HDR and arbitrary cropping are not exposed.
+The standard flips and black-level controls come from the posted driver;
+image orientation and black levels still require hardware validation.
+
+The overlays describe nominal AVDD=3.3 V, DVDD=1.1 V and OVDD=1.8 V rails.
+Adapter switches determine the physical voltages. The available EB-EVCAMIQL
+Rev 1.0 schematic shows a minimum DVDD of 1.2 V, not 1.1 V. Check the actual
+adapter revision, module regulation and measured rails before deployment.
+See README.imx678-libcamera for the resistor-divider details.
+
+Build checks cover the module, both overlays and their combined application.
+On the DUT, both sensors pass the 0x296 ID check and capture individually.
+Simultaneous NV12 capture completed 150 frames per camera at approximately
+30 fps. A dual GStreamer JPEG capture completed and images from both sensors
+were inspected without overlapping rows or tiles. Individual cameras also
+delivered approximately 59.8 fps to a non-display sink using a 59/1
+GStreamer request and a fixed 10 ms exposure. A 60/1 request fails caps
+negotiation in the current libcamera stack. High-rate dual preview can
+repeat old frames despite a high compositor FPS counter; the tested
+alternative requests 960x540 from each camera and composes a 1920x1080
+display at 30 fps. See the matching meta-layer documentation for commands.
+Cold power-cycle testing remains outstanding. The matching
+meta-bsp-imx8mp libcamera profile is explicitly uncalibrated for black level,
+colour, lens shading and sensor delays.
