@@ -32,7 +32,7 @@
     #size-cells = <0>;
     status = "okay";
 
-    imx219: imx219@10 {
+    imx219_csi1: imx219_csi1@10 {
         compatible = "sony,imx219";
         reg = <0x10>;
         pinctrl-names = "default";
