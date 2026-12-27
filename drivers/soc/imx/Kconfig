@@ -18,6 +18,25 @@ config IMX8M_BUSFREQ
 	default ARCH_MXC
 	select HAVE_IMX_BUSFREQ
 
+config COMPULAB_IMX8MP_DEVFREQ
+	bool "CompuLab i.MX8MP bus and DDR devfreq integration"
+	depends on ARM64 && ARCH_MXC && HAVE_ARM_SMCCC
+	default n
+	select PM_DEVFREQ
+	select ARM_IMX_BUS_DEVFREQ
+	select ARM_IMX8M_DDRC_DEVFREQ
+	help
+	  Enable userspace control of NoC and DDR frequencies on CompuLab
+	  i.MX8MP machines. This selects both devfreq drivers and builds
+	  CompuLab i.MX8MP device trees with their clocks and operating
+	  points, disabling the legacy busfreq node in those device trees.
+
+	  DDR frequency changes require TF-A DDR DVFS support. Deploy the
+	  matching kernel and device tree together. Automatic scaling via
+	  the legacy busfreq request/release API is not provided in this mode.
+
+	  If unsure, say N to retain the NXP busfreq implementation.
+
 config IMX8M_PM_DOMAINS
 	tristate "i.MX8M PM domains"
 	default ARCH_MXC

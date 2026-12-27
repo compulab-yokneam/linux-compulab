@@ -6,6 +6,9 @@
 #include <dt-bindings/usb/pd.h>
 #include <dt-bindings/phy/phy-imx8-pcie.h>
 #include "../freescale/imx8mp.dtsi"
+#ifdef CONFIG_COMPULAB_IMX8MP_DEVFREQ
+#include "compulab-imx8mp-devfreq.dtsi"
+#endif
 #include "../freescale/imx8mp-nxp-display.dtsi"
 /* Libcamera trees retain the upstream media graph from imx8mp.dtsi. */
 #ifndef COMPULAB_LIBCAMERA

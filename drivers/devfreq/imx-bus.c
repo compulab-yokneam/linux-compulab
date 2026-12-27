@@ -83,6 +83,38 @@ static int imx_bus_init_icc(struct device *dev)
 	return 0;
 }
 
+/* A clock's parent and speed-grade limit may make some DT OPPs unreachable. */
+static int imx_bus_check_opps(struct device *dev)
+{
+	struct imx_bus *priv = dev_get_drvdata(dev);
+	struct dev_pm_opp *opp;
+	unsigned long freq = 0;
+	long rounded;
+	int ret;
+
+	while (1) {
+		opp = dev_pm_opp_find_freq_ceil(dev, &freq);
+		if (IS_ERR(opp)) {
+			ret = PTR_ERR(opp);
+			if (ret != -ERANGE)
+				return ret;
+			break;
+		}
+		dev_pm_opp_put(opp);
+
+		rounded = clk_round_rate(priv->clk, freq);
+		if (rounded < 0 || rounded != freq) {
+			dev_info(dev, "Disable unreachable OPP %luHz\n", freq);
+			ret = dev_pm_opp_disable(dev, freq);
+			if (ret)
+				return ret;
+		}
+		freq++;
+	}
+
+	return dev_pm_opp_get_opp_count(dev) > 0 ? 0 : -EINVAL;
+}
+
 static int imx_bus_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -115,6 +147,13 @@ static int imx_bus_probe(struct platform_device *pdev)
 	if (ret < 0) {
 		dev_err(dev, "failed to get OPP table\n");
 		return ret;
+	}
+
+	if (IS_ENABLED(CONFIG_COMPULAB_IMX8MP_DEVFREQ) &&
+	    of_device_is_compatible(dev->of_node, "fsl,imx8mp-noc")) {
+		ret = imx_bus_check_opps(dev);
+		if (ret)
+			goto err;
 	}
 
 	priv->profile.target = imx_bus_target;

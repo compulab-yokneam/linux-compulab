@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+/* The legacy driver must not change clocks owned by devfreq. */
+&{/busfreq} {
+	status = "disabled";
+};
+
+&noc {
+	clocks = <&clk IMX8MP_CLK_NOC>;
+	#interconnect-cells = <1>;
+	operating-points-v2 = <&noc_opp_table>;
+
+	/* Unreachable rates are filtered against the clock at probe time. */
+	noc_opp_table: opp-table {
+		compatible = "operating-points-v2";
+
+		opp-160000000 {
+			opp-hz = /bits/ 64 <160000000>;
+		};
+
+		opp-200000000 {
+			opp-hz = /bits/ 64 <200000000>;
+		};
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+		};
+
+		opp-800000000 {
+			opp-hz = /bits/ 64 <800000000>;
+		};
+
+		opp-1000000000 {
+			opp-hz = /bits/ 64 <1000000000>;
+		};
+	};
+};
+
+/*
+ * Keep the EDAC controller below /soc@0 intact. DDR devfreq uses TF-A;
+ * unlike EDAC, its driver never maps or accesses the register resource.
+ */
+/ {
+	ddrc: ddr-devfreq@3d400000 {
+		compatible = "fsl,imx8mp-ddrc", "fsl,imx8m-ddrc";
+		reg = <0x0 0x3d400000 0x0 0x400000>;
+		clocks = <&clk IMX8MP_CLK_DRAM_CORE>,
+			 <&clk IMX8MP_DRAM_PLL>,
+			 <&clk IMX8MP_CLK_DRAM_ALT>,
+			 <&clk IMX8MP_CLK_DRAM_APB>;
+		clock-names = "core", "pll", "alt", "apb";
+		operating-points-v2 = <&ddrc_opp_table>;
+
+		/*
+		 * DRAM core clock = data rate / 4. The driver disables OPPs
+		 * absent from the timing profile reported by TF-A.
+		 */
+		ddrc_opp_table: opp-table {
+			compatible = "operating-points-v2";
+
+			opp-25000000 {
+				opp-hz = /bits/ 64 <25000000>;
+			};
+
+			opp-100000000 {
+				opp-hz = /bits/ 64 <100000000>;
+			};
+
+			opp-750000000 {
+				opp-hz = /bits/ 64 <750000000>;
+			};
+
+			opp-800000000 {
+				opp-hz = /bits/ 64 <800000000>;
+			};
+
+			opp-900000000 {
+				opp-hz = /bits/ 64 <900000000>;
+			};
+
+			opp-1000000000 {
+				opp-hz = /bits/ 64 <1000000000>;
+			};
+		};
+	};
+};

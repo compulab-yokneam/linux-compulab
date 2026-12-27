@@ -31,13 +31,15 @@ properties:
               - fsl,imx8mp-nic
               - fsl,imx8mq-nic
           - const: fsl,imx8m-nic
-      - items:
+      - minItems: 2
+        items:
           - enum:
               - fsl,imx8mm-noc
               - fsl,imx8mn-noc
               - fsl,imx8mp-noc
               - fsl,imx8mq-noc
           - const: fsl,imx8m-noc
+          - const: syscon
       - const: fsl,imx8m-nic
 
   reg:
