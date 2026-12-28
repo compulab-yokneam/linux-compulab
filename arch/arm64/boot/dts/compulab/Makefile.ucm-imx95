@@ -17,6 +17,10 @@ dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx258.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-imx258.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx477.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-imx477.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx662.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-imx662.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-imx678.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-imx678.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-a1-neoisp.dtbo
 
 # A modern style -- all overlayed
