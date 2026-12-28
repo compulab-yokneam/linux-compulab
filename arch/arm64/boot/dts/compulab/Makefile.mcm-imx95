@@ -1,2 +1,18 @@
 DTC_FLAGS := -@
+
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-som.dtb
+
+# The system board and optional peripherals are independently loadable overlays.
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-sbc.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-lvds.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-wm8962.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-wifi.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-rpmsg.dtbo
+
+mcm-imx95-sbc-headless-dtbs := mcm-imx95-som.dtb mcm-imx95-sbc.dtbo mcm-imx95-wm8962.dtbo mcm-imx95-wifi.dtbo
+dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-sbc-headless.dtb
+
+mcm-imx95-sbc-dtbs := mcm-imx95-sbc-headless.dtb mcm-imx95-lvds.dtbo
 dtb-$(CONFIG_ARCH_MXC) += mcm-imx95-sbc.dtb
+
+# Camera overlays are shared with UCM-iMX95 (Makefile.ucm-imx95).

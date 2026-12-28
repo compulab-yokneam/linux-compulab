@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#include "overlay95.h"
+#include <dt-bindings/phy/phy-imx8-pcie.h>
+
+&{/} {
+	model = "CompuLab MCM-iMX95 on SB-MCMIMX95";
+	compatible = "compulab,mcm-imx95-sbc", "compulab,mcm-imx95", "fsl,imx95";
+
+	reg_usb_vbus: regulator-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "USB_VBUS";
+		gpio = <&pca9555_20 1 GPIO_ACTIVE_HIGH>;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		regulator-always-on;
+	};
+};
+
+&lpi2c3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	/* J4 camera GPIO offsets match the shared i.MX95 overlays. */
+	pca9555: pca9555_20: gpio@20 {
+		compatible = "nxp,pca9555";
+		reg = <0x20>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		status = "okay";
+		gpio-line-names = "modem rfkill", "usb power", "dsi reset", "lvds0 reset",
+				"touch reset", "lvds1 reset", "csi1 pwdn", "csi1 reset",
+				"csi1 power", "csi1 trigger", "csi1 flash", "csi2 pwdn",
+				"csi2 reset", "csi2 power", "csi2 trigger", "csi2 flash";
+	};
+
+	pca9555_21: gpio@21 {
+		compatible = "nxp,pca9555";
+		reg = <0x21>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		status = "okay";
+		gpio-line-names = "user led green", "user led yellow", "modem rst", "nvme rst",
+				"wifi powerdown", "", "", "",
+				"", "", "", "",
+				"", "", "", "";
+	};
+
+	eeprom@54 {
+		compatible = "atmel,24c08";
+		reg = <0x54>;
+		pagesize = <16>;
+	};
+};
+
+&gpio2 {
+	gpio-line-names = "", "", "", "",
+			"", "", "", "",
+			"", "", "", "",
+			"", "", "", "",
+			"", "", "ethphy0 rst", "ts_irq",
+			"", "", "", "",
+			"", "", "", "",
+			"", "", "", "";
+};
+
+&gpio5 {
+	gpio-line-names = "", "", "", "",
+			"", "", "", "",
+			"", "", "", "",
+			"", "", "", "ethphy1 rst",
+			"", "", "", "",
+			"", "", "", "",
+			"", "", "", "",
+			"", "","", "";
+};
+
+&netc_emdio {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_emdio>;
+	status = "okay";
+
+	ethphy0: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <1>;
+		eee-broken-1000t;
+		reset-gpios = <&gpio2 18 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <10000>;
+		reset-deassert-us = <80000>;
+		realtek,clkout-disable;
+	};
+
+	ethphy1: ethernet-phy@4 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <4>;
+		eee-broken-1000t;
+		reset-gpios = <&gpio5 15 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <10000>;
+		reset-deassert-us = <80000>;
+		realtek,clkout-disable;
+	};
+};
+
+&pcie0 {
+	/* CLKREQ# is not connected; UCM pin groups claim Ethernet reset pads. */
+	fsl,refclk-pad-mode = <IMX8_PCIE_REFCLK_PAD_OUTPUT>;
+	reset-gpio = <&pca9555_21 3 GPIO_ACTIVE_LOW>;
+	vpcie-supply = <&reg_3p3v>;
+	status = "okay";
+};
+
+&pcie1 {
+	/* CLKREQ# is not connected; UCM pin groups claim Ethernet reset pads. */
+	fsl,refclk-pad-mode = <IMX8_PCIE_REFCLK_PAD_OUTPUT>;
+	reset-gpio = <&pca9555_21 2 GPIO_ACTIVE_LOW>;
+	vpcie-supply = <&reg_3p3v>;
+	status = "okay";
+};
+
+&adc1 {
+	vref-supply = <&reg_vref_1v8>;
+	status = "okay";
+};
+
+&flexcan2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_flexcan2>;
+	status = "okay";
+};
+
+&usdhc2 {
+	pinctrl-names = "default", "state_100mhz", "state_200mhz", "sleep";
+	pinctrl-0 = <&pinctrl_usdhc2>;
+	pinctrl-1 = <&pinctrl_usdhc2_100mhz>;
+	pinctrl-2 = <&pinctrl_usdhc2_200mhz>;
+	pinctrl-3 = <&pinctrl_usdhc2>;
+	cd-gpios = <&gpio3 0 GPIO_ACTIVE_LOW>;
+	vmmc-supply = <&reg_3p3v>;
+	bus-width = <4>;
+	status = "okay";
+};
+
+&enetc_port0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_enetc0>;
+	phy-handle = <&ethphy0>;
+	phy-mode = "rgmii-id";
+	status = "okay";
+};
+
+&enetc_port1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_enetc1>;
+	phy-handle = <&ethphy1>;
+	phy-mode = "rgmii-id";
+	status = "okay";
+};
+
+&netcmix_blk_ctrl {
+	status = "okay";
+};
+
+&netc_blk_ctrl {
+	status = "okay";
+};
+
+&netc_timer {
+	status = "okay";
+};
+
+&usb2 {
+	dr_mode = "host";
+	vbus-supply = <&reg_usb_vbus>;
+	disable-over-current;
+	status = "okay";
+};
+
+&usb3 {
+	status = "okay";
+};
+
+&usb3_phy {
+	vbus-supply = <&reg_usb_vbus>;
+	status = "okay";
+};
+
+&usb3_dwc3 {
+	dr_mode = "host";
+	hnp-disable;
+	srp-disable;
+	adp-disable;
+	snps,dis-u1-entry-quirk;
+	snps,dis-u2-entry-quirk;
+	status = "okay";
+};
+
+/* Optional EB-EVCAMIQL clock; selected camera overlays enable it. */
+#include "ucm-imx95-evcamiql.dtsi"

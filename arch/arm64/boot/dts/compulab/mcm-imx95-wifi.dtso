@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* Copyright 2026 CompuLab Ltd. */
+
+#include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx95-wm8962 = "MCM-iMX95: WiFi BT";
+	};
+};
+
+&{/} {
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		reset-gpios = <&pca9555_21 4 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <12>;
+	};
+};
+
+&usdhc3 {
+	pinctrl-names = "default", "state_100mhz", "state_200mhz", "sleep";
+	pinctrl-0 = <&pinctrl_usdhc3>;
+	pinctrl-1 = <&pinctrl_usdhc3_100mhz>;
+	pinctrl-2 = <&pinctrl_usdhc3_200mhz>;
+	pinctrl-3 = <&pinctrl_usdhc3>;
+	vmmc-supply = <&reg_3p3v>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	cap-sdio-irq;
+	bus-width = <4>;
+	non-removable;
+	keep-power-in-suspend;
+	status = "okay";
+};
+
+&lpuart5 {
+	/* BT */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart5>;
+	status = "okay";
+	bt_uart: bluetooth {
+		compatible = "nxp,88w8997-bt";
+		/* Firmware initialization baud rate used by the carrier radio. */
+		fw-init-baudrate = <3000000>;
+	};
+};
+
+

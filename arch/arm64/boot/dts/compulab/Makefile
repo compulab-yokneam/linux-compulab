@@ -13,4 +13,4 @@ include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.ucm-imx93
 include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.mcm-imx93
 include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.ucm-imx95
 include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.ucm-imx952
-#include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.mcm-imx95
+include $(srctree)/arch/arm64/boot/dts/compulab/Makefile.mcm-imx95
