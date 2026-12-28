@@ -36,7 +36,9 @@ properties:
     description: Adapter analog supply, 2.8 V.
 
   vdig-supply:
-    description: Adapter digital supply, 1.5 V.
+    description: |
+      Digital supply at the module connector. IQL-AR0830/FF specifies 1.05 V;
+      adapters or modules with input regulation may use a different input.
 
   vif-supply:
     description: Adapter I/O supply, 1.8 V.

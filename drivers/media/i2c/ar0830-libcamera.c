@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * AR0830 linear RAW10 driver for the i.MX8MP libcamera pipeline.
+ * AR0830 linear RAW10 driver for the i.MX8MP/i.MX95 libcamera pipelines.
  * Copyright 2026 CompuLab Ltd.
  *
  * Uses the board-proven VVCAM linear sequencer, with standard V4L2 controls.

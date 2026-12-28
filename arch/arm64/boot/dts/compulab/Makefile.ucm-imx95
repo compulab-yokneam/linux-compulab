@@ -5,6 +5,8 @@ dtb-$(CONFIG_ARCH_MXC) += ucm-imx95-som.dtb
 dtb-$(CONFIG_ARCH_MXC) += ucm-imx95.dtb
 
 # overlays
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi1-ar0830.dtbo
+dtb-$(CONFIG_ARCH_MXC) += imx95-csi2-ar0830.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-lvds.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-wm8962.dtbo
 dtb-$(CONFIG_ARCH_MXC) += imx95-rpmsg.dtbo
