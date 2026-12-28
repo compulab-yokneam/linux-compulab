@@ -39,11 +39,14 @@ struct ar0830_mode {
 	u32 left;
 	u32 top;
 	u32 line_length;
+	u32 op_multiplier;
+	u32 link_freq_index;
 };
 
-/* The dual ISP input requires a real 1080p sensor crop, without binning. */
+/* Keep the proven crop as default; full-array mode needs the faster link. */
 static const struct ar0830_mode ar0830_modes[] = {
-	{ 1920, 1080, 968, 548, 9024 },
+	{ 1920, 1080, 968, 548, 9024, 120, 0 },
+	{ 3840, 2160, 8, 8, 9024, 150, 1 },
 };
 
 static const char * const ar0830_supply_names[] = { "vana", "vdig", "vif" };
@@ -64,7 +67,9 @@ struct ar0830 {
 	struct v4l2_ctrl *dgain;
 	struct v4l2_ctrl *hblank;
 	struct v4l2_ctrl *vblank;
-	s64 link_freq;
+	s64 link_freqs[2];
+	unsigned int num_modes;
+	struct v4l2_ctrl *link_freq;
 	u64 pixel_rate;
 	bool streaming;
 };
@@ -115,7 +120,7 @@ static int ar0830_enum_size(struct v4l2_subdev *sd,
 			    struct v4l2_subdev_frame_size_enum *fse)
 {
 	if (fse->pad || fse->code != AR0830_MBUS_CODE ||
-	    fse->index >= ARRAY_SIZE(ar0830_modes))
+	    fse->index >= to_ar0830(sd)->num_modes)
 		return -EINVAL;
 	fse->min_width = ar0830_modes[fse->index].width;
 	fse->max_width = fse->min_width;
@@ -138,7 +143,7 @@ static int ar0830_set_format(struct v4l2_subdev *sd,
 	if (format->which == V4L2_SUBDEV_FORMAT_ACTIVE && sensor->streaming)
 		return -EBUSY;
 
-	mode = v4l2_find_nearest_size(ar0830_modes, ARRAY_SIZE(ar0830_modes),
+	mode = v4l2_find_nearest_size(ar0830_modes, sensor->num_modes,
 				      width, height, format->format.width,
 				      format->format.height);
 	ar0830_fill_format(&format->format, mode);
@@ -160,17 +165,23 @@ static int ar0830_set_format(struct v4l2_subdev *sd,
 	__v4l2_ctrl_modify_range(sensor->exposure, 1,
 				 mode->height + vblank - AR0830_EXPOSURE_MARGIN,
 				 1, 100);
-	return 0;
+	return __v4l2_ctrl_s_ctrl(sensor->link_freq, mode->link_freq_index);
 }
 
 static int ar0830_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_selection *sel)
 {
-	const struct ar0830_mode *mode = &ar0830_modes[0];
+	struct ar0830 *sensor = to_ar0830(sd);
+	const struct v4l2_mbus_framefmt *fmt;
+	const struct ar0830_mode *mode;
 
 	if (sel->pad)
 		return -EINVAL;
+	fmt = v4l2_subdev_state_get_format(state, 0);
+	mode = v4l2_find_nearest_size(ar0830_modes, sensor->num_modes,
+				      width, height, fmt->width, fmt->height);
+
 	switch (sel->target) {
 	case V4L2_SEL_TGT_NATIVE_SIZE:
 		sel->r = (struct v4l2_rect) { 0, 0, 3856, 2176 };
@@ -265,10 +276,11 @@ static int ar0830_init_controls(struct ar0830 *sensor)
 	sensor->vblank = v4l2_ctrl_new_std(hdl, &ar0830_ctrl_ops,
 		V4L2_CID_VBLANK, AR0830_FRAME_LENGTH_MIN - 1080,
 		AR0830_FRAME_LENGTH_MAX - 1080, 1, AR0830_FRAME_LENGTH_MIN - 1080);
-	ctrl = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ, 0, 0,
-				     &sensor->link_freq);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	sensor->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
+						 sensor->num_modes - 1, 0,
+						 sensor->link_freqs);
+	if (sensor->link_freq)
+		sensor->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	ctrl = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE,
 				 sensor->pixel_rate, sensor->pixel_rate, 1,
 				 sensor->pixel_rate);
@@ -313,11 +325,15 @@ static int ar0830_set_stream(struct v4l2_subdev *sd, int enable)
 {
 	struct ar0830 *sensor = to_ar0830(sd);
 	struct v4l2_subdev_state *state;
-	const struct ar0830_mode *mode = &ar0830_modes[0];
+	const struct ar0830_mode *mode;
+	const struct v4l2_mbus_framefmt *fmt;
 	struct device *dev = ar0830_dev(sensor);
 	int ret = 0;
 
 	state = v4l2_subdev_lock_and_get_active_state(sd);
+	fmt = v4l2_subdev_state_get_format(state, 0);
+	mode = v4l2_find_nearest_size(ar0830_modes, sensor->num_modes,
+				      width, height, fmt->width, fmt->height);
 	if (sensor->streaming == !!enable)
 		goto unlock;
 	if (!enable) {
@@ -335,11 +351,12 @@ static int ar0830_set_stream(struct v4l2_subdev *sd, int enable)
 		goto power_off;
 
 	/*
-	 * Limit the RAW10 burst rate to 240/200 Mpixel/s for the 250 MHz
-	 * CSIS wrap clock. The VT PLL is independent: keep 1080p at 30/25 fps.
+	 * Retain the reduced OP rate for the i.MX8MP crop. Full-array output
+	 * restores the original 150x OP PLL sequence (300/250 Mpixel/s).
+	 * The independent VT PLL keeps frame timing at 30/25 fps.
 	 */
 	cci_write(sensor->regmap, AR0830_MODE_SELECT, 0, &ret);
-	cci_write(sensor->regmap, CCI_REG16(0x030e), 120, &ret);
+	cci_write(sensor->regmap, CCI_REG16(0x030e), mode->op_multiplier, &ret);
 	cci_write(sensor->regmap, CCI_REG16(0x0342), mode->line_length, &ret);
 	cci_write(sensor->regmap, CCI_REG16(0x0344), mode->left, &ret);
 	cci_write(sensor->regmap, CCI_REG16(0x0348),
@@ -434,12 +451,15 @@ static int ar0830_check_endpoint(struct ar0830 *sensor)
 		goto free;
 	if (ep.bus.mipi_csi2.num_data_lanes != 4 ||
 	    ep.bus.mipi_csi2.clock_lane != 0 ||
-	    ep.nr_of_link_frequencies != 1 ||
-	    ep.link_frequencies[0] != sensor->link_freq ||
+	    !ep.nr_of_link_frequencies || ep.nr_of_link_frequencies > 2 ||
+	    ep.link_frequencies[0] != sensor->link_freqs[0] ||
+	    (ep.nr_of_link_frequencies == 2 &&
+	     ep.link_frequencies[1] != sensor->link_freqs[1]) ||
 	    (ep.bus.mipi_csi2.flags & V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK)) {
 		ret = -EINVAL;
 		goto free;
 	}
+	sensor->num_modes = ep.nr_of_link_frequencies;
 	for (i = 0; i < 4; i++) {
 		if (ep.bus.mipi_csi2.data_lanes[i] != i + 1) {
 			ret = -EINVAL;
@@ -473,11 +493,13 @@ static int ar0830_probe(struct i2c_client *client)
 	if (IS_ERR(sensor->xclk))
 		return dev_err_probe(dev, PTR_ERR(sensor->xclk), "missing xclk\n");
 	rate = clk_get_rate(sensor->xclk);
-	if (rate == 20000000)
-		sensor->link_freq = 300000000;
-	else if (rate >= 16666665 && rate <= 16666669)
-		sensor->link_freq = 250000000;
-	else
+	if (rate == 20000000) {
+		sensor->link_freqs[0] = 300000000;
+		sensor->link_freqs[1] = 375000000;
+	} else if (rate >= 16666665 && rate <= 16666669) {
+		sensor->link_freqs[0] = 250000000;
+		sensor->link_freqs[1] = 312500000;
+	} else
 		return dev_err_probe(dev, -EINVAL, "unsupported xclk %lu\n", rate);
 	/* Four VT lanes, multiplier 45, divider 6, independent of OP rate. */
 	sensor->pixel_rate = (u64)rate * 30;

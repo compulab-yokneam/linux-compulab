@@ -86,8 +86,8 @@
 				remote-endpoint = <&mipi_csi0_ep>;
 				data-lanes = <1 2 3 4>;
 				clock-lanes = <0>;
-				/* Existing linear RAW10 sequence: four lanes at 600 Mbit/s. */
-				link-frequencies = /bits/ 64 <300000000>;
+				/* RAW10 crop / full-array modes: 600 / 750 Mbit/s per lane. */
+				link-frequencies = /bits/ 64 <300000000 375000000>;
 			};
 		};
 	};

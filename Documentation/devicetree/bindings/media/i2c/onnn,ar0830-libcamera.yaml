@@ -14,6 +14,8 @@ description: |
   It selects the driver with standard V4L2 controls while onsemi,ar0830
   continues to select the separate NXP VVCAM driver. Only the existing
   linear RAW10 register sequence and two reference clock rates are supported.
+  A second, faster link frequency enables the full-array mode; with one link
+  frequency only the existing 1080p crop is exposed.
 
 allOf:
   - $ref: /schemas/media/video-interface-devices.yaml#
@@ -60,9 +62,10 @@ properties:
           clock-lanes:
             const: 0
           link-frequencies:
-            maxItems: 1
+            minItems: 1
+            maxItems: 2
             items:
-              enum: [250000000, 300000000]
+              enum: [250000000, 300000000, 312500000, 375000000]
         required:
           - data-lanes
           - link-frequencies

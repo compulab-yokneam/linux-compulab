@@ -58,7 +58,8 @@ config VIDEO_AR0830_LIBCAMERA
 	select V4L2_FWNODE
 	help
 	  Standard V4L2 controls for four-lane AR0830 modules clocked at
-	  20 MHz or 16.666667 MHz. Supports a 1080p centre crop.
+	  20 MHz or 16.666667 MHz. Supports a 1080p centre crop and
+	  optional 4K linear output when the endpoint includes the faster link.
 	  The ar0830_libcamera module binds onnn,ar0830-libcamera only,
 	  allowing the NXP VVCAM ar0830 driver to remain installed.
 
