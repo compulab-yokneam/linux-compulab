@@ -1,2 +1,9 @@
 #include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-imx95-wm8962 = "i.MX95: WM8962 audio";
+	};
+};
+
 #include "imx95-wm8962.dtsi"

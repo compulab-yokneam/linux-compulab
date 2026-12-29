@@ -1,2 +1,9 @@
 #include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-imx95-lvds = "i.MX95: LVDS";
+	};
+};
+
 #include "imx95-lvds.dtsi"

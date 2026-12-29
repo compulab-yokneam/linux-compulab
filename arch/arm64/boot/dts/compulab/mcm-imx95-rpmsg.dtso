@@ -3,6 +3,12 @@
 
 #include "overlay95.h"
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx95-rpmsg = "MCM-iMX95: RPMsg";
+	};
+};
+
 &{/} {
 	model = "CompuLab MCM-iMX95 (rpmsg)";
 

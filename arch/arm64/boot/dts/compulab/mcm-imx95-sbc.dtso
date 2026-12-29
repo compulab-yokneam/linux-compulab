@@ -4,6 +4,12 @@
 #include "overlay95.h"
 #include <dt-bindings/phy/phy-imx8-pcie.h>
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx95-sbc = "MCM-iMX95: SB-MCMIMX95 carrier";
+	};
+};
+
 &{/} {
 	model = "CompuLab MCM-iMX95 on SB-MCMIMX95";
 	compatible = "compulab,mcm-imx95-sbc", "compulab,mcm-imx95", "fsl,imx95";

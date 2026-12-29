@@ -1,2 +1,9 @@
 #include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-imx95-rpmsg = "i.MX95: RPMsg";
+	};
+};
+
 #include "imx95-rpmsg.dtsi"

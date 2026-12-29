@@ -9,6 +9,12 @@
 #include <dt-bindings/gpio/gpio.h>
 #include "../freescale/imx95-clock.h"
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi2-ap1302 = "i.MX95: CSI2 AP1302";
+	};
+};
+
 &{/} {
 	reg_dvdd_1v2: regulator-dvdd {
 		compatible = "regulator-fixed";

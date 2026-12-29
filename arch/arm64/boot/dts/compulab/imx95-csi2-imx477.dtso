@@ -9,6 +9,12 @@
 
 #include <dt-bindings/gpio/gpio.h>
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi2-imx477 = "i.MX95: CSI2 IMX477";
+	};
+};
+
 &{/} {
 	imx477_csi2_xclk: imx477-csi2-xclk {
 		compatible = "fixed-clock";

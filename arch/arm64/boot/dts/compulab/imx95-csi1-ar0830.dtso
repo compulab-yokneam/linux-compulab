@@ -9,6 +9,12 @@
 
 #include <dt-bindings/gpio/gpio.h>
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi1-ar0830 = "i.MX95: CSI1 AR0830";
+	};
+};
+
 &{/} {
 	/* J4 pin 20: CSI1_CTRL -> adapter CAM1 PWR_EN. */
 	evcamiql_cam1_power: regulator-evcamiql-cam1-power {

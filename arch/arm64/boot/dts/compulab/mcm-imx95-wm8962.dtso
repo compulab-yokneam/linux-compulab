@@ -3,6 +3,12 @@
 
 #include "overlay95.h"
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx95-wm8962 = "MCM-iMX95: WM8962 audio";
+	};
+};
+
 &{/} {
 	reg_audio_5v: regulator-audio-5v {
 		compatible = "regulator-fixed";

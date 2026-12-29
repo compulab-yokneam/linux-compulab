@@ -1,2 +1,9 @@
 #include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-imx95-spidev = "i.MX95: SPI7 spidev";
+	};
+};
+
 #include "imx95-spidev.dtsi"

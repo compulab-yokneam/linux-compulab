@@ -10,6 +10,12 @@
 #include "../freescale/imx95-clock.h"
 #include "../freescale/imx95-pinfunc.h"
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi1-imx219 = "i.MX95: CSI1 IMX219";
+	};
+};
+
 &scmi_iomuxc {
     pinctrl_csi_mclk: csi_mclk {
         fsl,pins = <

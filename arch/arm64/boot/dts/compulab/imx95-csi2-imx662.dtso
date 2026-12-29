@@ -9,6 +9,12 @@
 
 #include <dt-bindings/gpio/gpio.h>
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi2-imx662 = "i.MX95: CSI2 IMX662";
+	};
+};
+
 &{/} {
 	/* J4 pin 44: CSI2_CTRL -> adapter CAM2 PWR_EN. */
 	evcamiql_cam2_power: regulator-evcamiql-cam2-power {

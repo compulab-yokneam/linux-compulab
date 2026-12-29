@@ -10,6 +10,12 @@
 #include "../freescale/imx95-clock.h"
 #include "../freescale/imx95-pinfunc.h"
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-csi1-imx477 = "i.MX95: CSI1 IMX477";
+	};
+};
+
 &{/} {
 	imx477_xclk: imx477-xclk {
 		compatible = "fixed-clock";

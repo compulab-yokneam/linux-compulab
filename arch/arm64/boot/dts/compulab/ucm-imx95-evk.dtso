@@ -1,2 +1,9 @@
 #include "overlay95.h"
+
+&{/chosen} {
+	overlays {
+		overlay-ucm-imx95-evk = "UCM-iMX95: evaluation board";
+	};
+};
+
 #include "ucm-imx95-evk.dtsi"

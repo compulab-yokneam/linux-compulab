@@ -3,6 +3,12 @@
 
 #include "overlay95.h"
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx95-lvds = "MCM-iMX95: LVDS";
+	};
+};
+
 &{/} {
 	lvds_panel: panel {
 		compatible = "panel-lvds";

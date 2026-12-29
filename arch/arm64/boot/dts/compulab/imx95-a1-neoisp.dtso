@@ -6,6 +6,12 @@
 /dts-v1/;
 /plugin/;
 
+&{/chosen} {
+	overlays {
+		overlay-imx95-a1-neoisp = "i.MX95: A1 NEO ISP";
+	};
+};
+
 &neoisp0 {
     compatible = "nxp,imx95-a1-neoisp";
     status = "okay";
