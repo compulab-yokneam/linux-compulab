@@ -3,6 +3,12 @@
 
 #include "overlay.h"
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx8pv2-imx477-libcamera-csi2 = "MCM-iMX8Pv2: libcamera CSI2 IMX477";
+	};
+};
+
 &{/} {
 	model = "CompuLab MCM-iMX8Pv2 with CSI2 IMX477 (libcamera)";
 

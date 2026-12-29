@@ -3,6 +3,12 @@
 
 #include "overlay.h"
 
+&{/chosen} {
+	overlays {
+		overlay-mcm-imx8pv2-ar0830-libcamera-csi1 = "MCM-iMX8Pv2: libcamera CSI1 AR0830";
+	};
+};
+
 &{/} {
 	/* EB-EVCAMIQL module power feeds the three sensor supplies. */
 	evcamiql_cam1_power: regulator-evcamiql-cam1-power {
