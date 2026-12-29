@@ -408,7 +408,7 @@ static inline void get_offsize(enum isp_block_map_e map, u32 *offset, u32 *size)
 	*size = ISP_GET_SZ(map);
 }
 
-static inline void ctx_blk_write(enum isp_block_map_e map, u32 *ptr, u32 *dest)
+static inline void ctx_blk_write(enum isp_block_map_e map, u32 *ptr, void __iomem *dest)
 {
 	u32 woffset, count;
 
@@ -419,8 +419,7 @@ static inline void ctx_blk_write(enum isp_block_map_e map, u32 *ptr, u32 *dest)
 		return;
 	}
 
-	woffset /= sizeof(u32);
-	memcpy(dest + woffset, ptr, count);
+	__iowrite32_copy(dest + woffset, ptr, count / sizeof(u32));
 }
 
 /*------------------------------------------------------------------------------
@@ -2507,14 +2506,31 @@ void neoisp_ctx_upload_context(struct neoisp_dev_s *neoispd)
 	struct neoisp_node_group_s *node_group = neoispd->queued_job.node_group;
 	struct neoisp_context_s *ctx = node_group->context;
 	u8 *src = (u8 *)(uintptr_t)&ctx->hw.pipe_conf.img_conf;
-	u8 *dst = (u8 *)(uintptr_t)(neoispd->mmio + NEO_PIPE_CONF_IMG_CONF_CAM0);
-	u32 *imem = (u32 *)(uintptr_t)neoispd->mmio_tcm;
+	void __iomem *dst = neoispd->mmio + NEO_PIPE_CONF_IMG_CONF_CAM0;
+	void __iomem *imem = neoispd->mmio_tcm;
 
-	memcpy(dst, src, NEO_AUTOFOCUS_ROI0_SUM0_CAM0 - NEO_PIPE_CONF_IMG_CONF_CAM0);
+	if (neoispd->info->is_v1) {
+		/* Do not overwrite the V1 interrupt enable/status registers. */
+		u32 irq_start = NEO_PIPE_CONF_INT_EN0_V1 - NEO_PIPE_CONF_IMG_CONF_CAM0;
+		u32 irq_end = NEO_PIPE_CONF_CSI_STAT_V1 + sizeof(u32) -
+			      NEO_PIPE_CONF_IMG_CONF_CAM0;
 
-	ctx_blk_write(NEO_VIGNETTING_TABLE_MAP, (u32 *)ctx->vig.vignetting_table, imem);
-	ctx_blk_write(NEO_DRC_GLOBAL_TONEMAP_MAP, (u32 *)ctx->gtm.drc_global_tonemap, imem);
-	ctx_blk_write(NEO_DRC_LOCAL_TONEMAP_MAP, (u32 *)ctx->ltm.drc_local_tonemap, imem);
+		__iowrite32_copy(dst, src, irq_start / sizeof(u32));
+		__iowrite32_copy(dst + irq_end, src + irq_end,
+				 (NEO_AUTOFOCUS_ROI0_SUM0_CAM0 - NEO_PIPE_CONF_IMG_CONF_CAM0 -
+				  irq_end) / sizeof(u32));
+	} else {
+		__iowrite32_copy(dst, src,
+				 (NEO_AUTOFOCUS_ROI0_SUM0_CAM0 - NEO_PIPE_CONF_IMG_CONF_CAM0) /
+				 sizeof(u32));
+	}
+
+	ctx_blk_write(neoispd->info->mems->vignetting_table,
+		      (u32 *)ctx->vig.vignetting_table, imem);
+	ctx_blk_write(neoispd->info->mems->drc_global_tonemap,
+		      (u32 *)ctx->gtm.drc_global_tonemap, imem);
+	ctx_blk_write(neoispd->info->mems->drc_local_tonemap,
+		      (u32 *)ctx->ltm.drc_local_tonemap, imem);
 }
 
 static void neoisp_ctx_get_stats_blk(struct neoisp_dev_s *neoispd, u32 btype, u8 *src,
@@ -2582,15 +2598,15 @@ static void neoisp_ctx_get_stats_blk(struct neoisp_dev_s *neoispd, u32 btype, u8
 	case NEOISP_STATS_BLK_MDRC:
 		size = sizeof(struct neoisp_drc_mem_stats_s);
 		/* Get drc local sum stats from memory */
-		get_offsize(NEO_DRC_LOCAL_SUM_MAP, &loff, &lsz);
+		get_offsize(neoispd->info->mems->drc_local_sum, &loff, &lsz);
 		memcpy(&blk->mdrc.stat.drc_local_sum, &src[loff], lsz);
 
 		/* Get drc hist roi0 stats from memory */
-		get_offsize(NEO_DRC_GLOBAL_HIST_ROI0_MAP, &loff, &lsz);
+		get_offsize(neoispd->info->mems->drc_global_hist_roi0, &loff, &lsz);
 		memcpy(&blk->mdrc.stat.drc_global_hist_roi0, &src[loff], lsz);
 
 		/* Get drc hist roi1 stats from memory */
-		get_offsize(NEO_DRC_GLOBAL_HIST_ROI1_MAP, &loff, &lsz);
+		get_offsize(neoispd->info->mems->drc_global_hist_roi1, &loff, &lsz);
 		memcpy(&blk->mdrc.stat.drc_global_hist_roi1, &src[loff], lsz);
 		break;
 	default:

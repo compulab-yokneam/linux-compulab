@@ -142,6 +142,8 @@ struct isp_block_map_s {
  *
  * @capabilities: ISP hardware and driver capabilities
  * @blocks_list: The list of ISP units supported by an ISP version
+ * @mems: Hardware-specific LUT and statistics memory layout
+ * @is_v1: Hardware uses the A0/A1 register layout
  *
  * This structure contains information about the ISP specific model,
  * like parameters block list or SoC integration specifities.
@@ -149,6 +151,8 @@ struct isp_block_map_s {
 struct neoisp_info_s {
 	u32 capabilities;
 	const unsigned int *blocks_list;
+	const struct isp_block_map_s *mems;
+	bool is_v1;
 };
 
 struct neoisp_node_desc_s {
@@ -260,14 +264,32 @@ static inline int neoisp_node_link_is_enabled(struct neoisp_node_s *node)
 	return (node->intf_link->flags & MEDIA_LNK_FL_ENABLED);
 }
 
+/* The A0/A1 interrupt registers follow the common PIPE_CONF registers. */
+static inline u32 neoisp_reg_offset(struct neoisp_dev_s *neoispd, u32 offset)
+{
+	if (!neoispd->info->is_v1)
+		return offset;
+
+	switch (offset) {
+	case NEO_PIPE_CONF_INT_EN0:
+		return NEO_PIPE_CONF_INT_EN0_V1;
+	case NEO_PIPE_CONF_INT_STAT0:
+		return NEO_PIPE_CONF_INT_STAT0_V1;
+	case NEO_PIPE_CONF_CSI_STAT:
+		return NEO_PIPE_CONF_CSI_STAT_V1;
+	default:
+		return offset;
+	}
+}
+
 static inline u32 neoisp_rd(struct neoisp_dev_s *neoispd, u32 offset)
 {
-	return readl(neoispd->mmio + offset);
+	return readl(neoispd->mmio + neoisp_reg_offset(neoispd, offset));
 }
 
 static inline void neoisp_wr(struct neoisp_dev_s *neoispd, u32 offset, u32 val)
 {
-	writel(val, neoispd->mmio + offset);
+	writel(val, neoispd->mmio + neoisp_reg_offset(neoispd, offset));
 }
 
 const struct neoisp_fmt_s *neoisp_find_video_capture_format(u32 pixel_format);

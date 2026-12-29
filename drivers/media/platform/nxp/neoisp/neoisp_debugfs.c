@@ -450,29 +450,44 @@ static inline int neoisp_dump_memory(struct seq_file *m, enum isp_block_map_e ma
 
 static int neoisp_dump_vignetting_show(struct seq_file *m, void *private)
 {
-	return neoisp_dump_memory(m, NEO_VIGNETTING_TABLE_MAP, sizeof(u16));
+	struct neoisp_dev_s *neoispd = m->private;
+
+	return neoisp_dump_memory(m, neoispd->info->mems->vignetting_table, sizeof(u16));
 }
 DEFINE_SHOW_ATTRIBUTE(neoisp_dump_vignetting);
 
 static int neoisp_dump_drc_global_show(struct seq_file *m, void *private)
 {
-	return neoisp_dump_memory(m, NEO_DRC_GLOBAL_TONEMAP_MAP, sizeof(u16));
+	struct neoisp_dev_s *neoispd = m->private;
+
+	return neoisp_dump_memory(m, neoispd->info->mems->drc_global_tonemap, sizeof(u16));
 }
 DEFINE_SHOW_ATTRIBUTE(neoisp_dump_drc_global);
 
 static int neoisp_dump_drc_local_show(struct seq_file *m, void *private)
 {
-	return neoisp_dump_memory(m, NEO_DRC_LOCAL_TONEMAP_MAP, sizeof(u8));
+	struct neoisp_dev_s *neoispd = m->private;
+
+	return neoisp_dump_memory(m, neoispd->info->mems->drc_local_tonemap, sizeof(u8));
 }
 DEFINE_SHOW_ATTRIBUTE(neoisp_dump_drc_local);
 
 void neoisp_debugfs_init(struct neoisp_dev_s *neoispd)
 {
+	struct debugfs_reg32 *regs;
+	unsigned int i;
+
+	regs = devm_kmemdup(neoispd->dev, neoisp_dfs_regs, sizeof(neoisp_dfs_regs), GFP_KERNEL);
+	if (!regs)
+		return;
+	for (i = 0; i < ARRAY_SIZE(neoisp_dfs_regs); i++)
+		regs[i].offset = neoisp_reg_offset(neoispd, regs[i].offset);
+
 	neoispd->regset = devm_kzalloc(neoispd->dev, sizeof(*neoispd->regset), GFP_KERNEL);
 	if (!neoispd->regset)
 		return;
 
-	neoispd->regset->regs = neoisp_dfs_regs;
+	neoispd->regset->regs = regs;
 	neoispd->regset->nregs = ARRAY_SIZE(neoisp_dfs_regs);
 	neoispd->regset->base = neoispd->mmio;
 

@@ -234,22 +234,37 @@ static const struct formatter_pix_format *find_csi_format(u32 code)
 	return &formats[0];
 }
 
+#if IS_ENABLED(CONFIG_VIDEO_NXP_NEOISP)
+static void neoisp_core_put(void *data)
+{
+	put_device(data);
+}
+#endif
+
 static int neoisp_core_probe(struct device **isp_dev, struct platform_device *pdev)
 {
 #if IS_ENABLED(CONFIG_VIDEO_NXP_NEOISP)
 	struct platform_device *neoisp;
 	struct device_node *of_neoisp;
+	int ret;
 
 	of_neoisp = of_parse_phandle(pdev->dev.of_node, "nxp,neoisp", 0);
 	if (!of_neoisp)
 		return 0;
 
 	neoisp = of_find_device_by_node(of_neoisp);
+	of_node_put(of_neoisp);
 	if (!neoisp)
 		return 0;
 
-	if (!platform_get_drvdata(neoisp))
+	if (!platform_get_drvdata(neoisp)) {
+		platform_device_put(neoisp);
 		return -EPROBE_DEFER;
+	}
+
+	ret = devm_add_action_or_reset(&pdev->dev, neoisp_core_put, &neoisp->dev);
+	if (ret)
+		return ret;
 
 	*isp_dev = &neoisp->dev;
 #endif
@@ -870,10 +885,8 @@ static int csi_formatter_probe(struct platform_device *pdev)
 
 	/* Check if neoisp is connected to formatter */
 	ret = neoisp_core_probe(&formatter->isp_dev, pdev);
-	if (ret) {
-		platform_device_put(pdev);
-		return ret;
-	}
+	if (ret)
+		return dev_err_probe(dev, ret, "Failed to get NEO ISP\n");
 
 	ret = csi_formatter_subdev_init(formatter);
 	if (ret < 0) {

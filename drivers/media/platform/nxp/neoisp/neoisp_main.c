@@ -570,7 +570,8 @@ static int neoisp_prepare_node_streaming(struct neoisp_node_s *node)
 	switch (node->id) {
 	case NEOISP_INPUT0_NODE:
 		/* Preload default parameters */
-		neoisp_adjust_gain(ctx, node->neoisp_format->bit_depth);
+		if (!neoispd->info->is_v1)
+			neoisp_adjust_gain(ctx, node->neoisp_format->bit_depth);
 
 		neoisp_ctx_update_head_color(neoispd, ctx, pixfmt);
 		neoisp_ctx_update_monochrome_fmt(neoispd, ctx, pixfmt);
@@ -1575,6 +1576,9 @@ static int neoisp_init_node_group(struct neoisp_dev_s *neoispd,
 	node_group->id = id;
 	node_group->neoisp_dev = neoispd;
 
+	/* Expose the ISP revision to algorithms that depend on input alignment. */
+	mdev->hw_revision = neoispd->info->is_v1 ? 1 : 2;
+
 	/* Register v4l2_device and media_device */
 	v4l2_dev->mdev = mdev;
 	strscpy(v4l2_dev->name, NEOISP_NAME, sizeof(v4l2_dev->name));
@@ -1949,17 +1953,47 @@ static const unsigned int neoisp_blocks_list_imx95x[] = {
 	-1, /* end of list */
 };
 
+static const struct isp_block_map_s neoisp_mems_v1 = {
+	.vignetting_table = ISP_MAP_TUPLE(0x1000, NEO_VIGNETTING_TABLE_SIZE, u16),
+	.drc_global_tonemap = ISP_MAP_TUPLE(0x4000, NEO_DRC_GLOBAL_TONEMAP_SIZE, u16),
+	.drc_local_tonemap = ISP_MAP_TUPLE(0x4400, NEO_DRC_LOCAL_TONEMAP_SIZE, u8),
+	.drc_local_sum = ISP_MAP_TUPLE(0x4800, NEO_DRC_LOCAL_SUM_CNT, u32),
+	.drc_global_hist_roi0 = ISP_MAP_TUPLE(0x5800, NEO_DRC_GLOBAL_HIST_ROI_CNT, u32),
+	.drc_global_hist_roi1 = ISP_MAP_TUPLE(0x5F00, NEO_DRC_GLOBAL_HIST_ROI_CNT, u32),
+};
+
+static const struct isp_block_map_s neoisp_mems_v2 = {
+	.vignetting_table = NEO_VIGNETTING_TABLE_MAP,
+	.drc_global_tonemap = NEO_DRC_GLOBAL_TONEMAP_MAP,
+	.drc_local_tonemap = NEO_DRC_LOCAL_TONEMAP_MAP,
+	.drc_local_sum = NEO_DRC_LOCAL_SUM_MAP,
+	.drc_global_hist_roi0 = NEO_DRC_GLOBAL_HIST_ROI0_MAP,
+	.drc_global_hist_roi1 = NEO_DRC_GLOBAL_HIST_ROI1_MAP,
+};
+
+static const struct neoisp_info_s neoisp_imx95_v1_data = {
+	.capabilities = NEO_CAP_ALIGNMENT_MSB,
+	.blocks_list = neoisp_blocks_list_imx95x,
+	.mems = &neoisp_mems_v1,
+	.is_v1 = true,
+};
+
 static const struct neoisp_info_s neoisp_imx95_data = {
+	.mems = &neoisp_mems_v2,
 	.capabilities = NEO_CAP_ALIGNMENT_MSB,
 	.blocks_list = neoisp_blocks_list_imx95x,
 };
 
 static const struct neoisp_info_s neoisp_imx952_data = {
+	.mems = &neoisp_mems_v2,
 	.capabilities = 0,
 	.blocks_list = neoisp_blocks_list_imx95x,
 };
 
 static const struct of_device_id neoisp_dt_ids[] = {
+	{ .compatible = "nxp,imx95-a0-neoisp", .data = &neoisp_imx95_v1_data },
+	{ .compatible = "nxp,imx95-a1-neoisp", .data = &neoisp_imx95_v1_data },
+	{ .compatible = "nxp,imx95-b0-neoisp", .data = &neoisp_imx95_data },
 	{ .compatible = "nxp,imx95-neoisp", .data = &neoisp_imx95_data },
 	{ .compatible = "nxp,imx952-neoisp", .data = &neoisp_imx952_data },
 	{ },
